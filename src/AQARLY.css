@@ -6872,15 +6872,27 @@ button {
 .account-grid {
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas:
+        "main side"
+        "links links";
     gap: 18px;
     align-items: start;
 }
 
+.account-main-card {
+    grid-area: main;
+}
+
 .account-side {
+    grid-area: side;
     display: flex;
     flex-direction: column;
     gap: 18px;
     min-width: 0;
+}
+
+.account-links-card {
+    grid-area: links;
 }
 
 .account-card-title h2 {
@@ -7098,6 +7110,11 @@ button {
 @media (max-width: 1100px) {
     .account-grid {
         grid-template-columns: minmax(0, 1fr);
+        /* Stacked layout: personal details, then connected accounts, then security. */
+        grid-template-areas:
+            "main"
+            "links"
+            "side";
     }
 }
 
@@ -7387,9 +7404,18 @@ button {
 .property-screen > *,
 .property-details-screen > *,
 .marketing-screen > *,
-.account-page > * {
+.account-page > *,
+.account-grid > * {
     animation: fade-up .5s cubic-bezier(.2, .8, .2, 1) both;
 }
+
+    .account-grid > *:nth-child(2) {
+        animation-delay: .14s;
+    }
+
+    .account-grid > *:nth-child(3) {
+        animation-delay: .21s;
+    }
 
     .property-screen > *:nth-child(2),
     .property-details-screen > *:nth-child(2),
@@ -7596,4 +7622,909 @@ body.stat-focus-active .dashboard-stats-grid {
             border-color: rgba(var(--glow), .8);
             box-shadow: 0 0 0 1px rgba(var(--glow), .32), 0 0 18px rgba(var(--glow), .4), inset 0 0 14px rgba(var(--glow), .12);
         }
+}
+
+/* ============================================================
+   GUIDED TOUR (first login walkthrough)
+   ============================================================ */
+
+.aq-tour-root {
+    position: fixed;
+    inset: 0;
+    z-index: 400;
+    color: var(--text);
+    touch-action: none;
+}
+
+.aq-tour-panel {
+    position: fixed;
+    background: rgba(3, 9, 16, .62);
+    -webkit-backdrop-filter: blur(4px) saturate(.9);
+    backdrop-filter: blur(4px) saturate(.9);
+    transition: top .24s ease, left .24s ease, width .24s ease, height .24s ease;
+}
+
+.theme-light .aq-tour-panel {
+    background: rgba(12, 24, 38, .38);
+}
+
+.aq-tour-spot {
+    position: fixed;
+    border-radius: 16px;
+    border: 2px solid var(--accent);
+    pointer-events: none;
+    transition: top .24s ease, left .24s ease, width .24s ease, height .24s ease;
+    animation: aqTourSpotPulse 2.6s ease-in-out infinite;
+}
+
+@keyframes aqTourSpotPulse {
+    0%, 100% {
+        box-shadow: 0 0 0 1px rgba(8, 20, 30, .35), 0 0 22px rgba(39, 183, 165, .30);
+    }
+
+    50% {
+        box-shadow: 0 0 0 1px rgba(8, 20, 30, .35), 0 0 42px rgba(39, 183, 165, .55);
+    }
+}
+
+.aq-tour-card {
+    position: fixed;
+    z-index: 2;
+    background: var(--surface-raised);
+    border: 1px solid var(--border-strong);
+    border-radius: 20px;
+    box-shadow: 0 26px 70px rgba(0, 0, 0, .45);
+    color: var(--text);
+    animation: aqTourCardIn .24s ease both;
+    transition: top .24s ease, left .24s ease;
+}
+
+@keyframes aqTourCardIn {
+    from {
+        opacity: 0;
+        transform: translateY(7px);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+.aq-tour-card-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 18px 14px;
+    border-radius: 20px;
+    overflow: auto;
+    scrollbar-width: thin;
+}
+
+.aq-tour-arrow {
+    position: absolute;
+    z-index: 1;
+    width: 16px;
+    height: 16px;
+    background: var(--surface-raised);
+    transform: rotate(45deg);
+}
+
+.aq-tour-arrow-top {
+    top: -8px;
+    border-top: 1px solid var(--border-strong);
+    border-left: 1px solid var(--border-strong);
+}
+
+.aq-tour-arrow-bottom {
+    bottom: -8px;
+    border-right: 1px solid var(--border-strong);
+    border-bottom: 1px solid var(--border-strong);
+}
+
+.aq-tour-arrow-right {
+    right: -8px;
+    border-top: 1px solid var(--border-strong);
+    border-right: 1px solid var(--border-strong);
+}
+
+.aq-tour-arrow-left {
+    left: -8px;
+    border-bottom: 1px solid var(--border-strong);
+    border-left: 1px solid var(--border-strong);
+}
+
+.aq-tour-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.aq-tour-part {
+    padding: 3px 9px;
+    border: 1px solid rgba(39, 183, 165, .24);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .2px;
+}
+
+.aq-tour-part-name {
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.aq-tour-count {
+    margin-inline-start: auto;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.aq-tour-title {
+    color: var(--text);
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.aq-tour-body {
+    color: var(--text-secondary);
+    font-size: 13.5px;
+    line-height: 1.75;
+}
+
+.aq-tour-dots {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.aq-tour-dot {
+    width: 18px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    transition: background .2s ease;
+}
+
+    .aq-tour-dot.is-done {
+        background: rgba(39, 183, 165, .5);
+    }
+
+    .aq-tour-dot.is-active {
+        background: var(--accent);
+    }
+
+.aq-tour-progress {
+    height: 3px;
+    border-radius: 999px;
+    background: var(--line);
+    overflow: hidden;
+}
+
+    .aq-tour-progress span {
+        display: block;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, var(--accent), var(--accent-strong));
+        transition: width .26s ease;
+    }
+
+.aq-tour-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+.aq-tour-nav-buttons {
+    display: flex;
+    gap: 8px;
+}
+
+.aq-tour-button {
+    padding: 9px 16px;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    font-size: 13px;
+    font-weight: 700;
+    transition: transform .18s ease, background .18s ease, box-shadow .18s ease, border-color .18s ease, color .18s ease;
+}
+
+.aq-tour-next {
+    background: var(--accent);
+    color: #04140f;
+    box-shadow: 0 8px 20px rgba(39, 183, 165, .28);
+}
+
+
+.aq-tour-back {
+    background: transparent;
+    border-color: var(--border-strong);
+    color: var(--text);
+}
+
+
+    .aq-tour-back:disabled {
+        opacity: .38;
+        cursor: not-allowed;
+    }
+
+.aq-tour-skip {
+    padding: 9px 6px;
+    background: transparent;
+    color: var(--muted);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+}
+
+
+.aq-tour-restart {
+    align-self: flex-start;
+    padding: 2px 0 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 11.5px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+
+@media (max-width: 520px) {
+    .aq-tour-card-scroll {
+        gap: 7px;
+        padding: 14px 14px 12px;
+    }
+
+    .aq-tour-title {
+        font-size: 15.5px;
+    }
+
+    .aq-tour-body {
+        font-size: 12.8px;
+        line-height: 1.7;
+    }
+
+    .aq-tour-button {
+        padding: 9px 13px;
+        font-size: 12.5px;
+    }
+
+    .aq-tour-part-name {
+        font-size: 11px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .aq-tour-spot {
+        animation: none;
+        box-shadow: 0 0 0 1px rgba(8, 20, 30, .35), 0 0 28px rgba(39, 183, 165, .45);
+    }
+
+    .aq-tour-card,
+    .aq-tour-panel,
+    .aq-tour-spot,
+    .aq-tour-progress span {
+        animation: none;
+        transition: none;
+    }
+}
+
+/* ============================================================
+   ACCOUNT PAGE: replay-the-tour button + connected accounts
+   (added with the shorter guided tour, same palette as the rest)
+   ============================================================ */
+
+.account-link-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+    align-items: stretch;
+}
+
+@media (max-width: 900px) {
+    .account-link-list {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* One tile per platform; a tile lists every account connected on that platform. */
+.account-link-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--surface-soft);
+    min-width: 0;
+}
+
+    .account-link-tile.is-linked {
+        border-color: rgba(39, 183, 165, .32);
+    }
+
+.account-link-tile-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.account-link-tile-title {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+}
+
+    .account-link-tile-title strong {
+        color: var(--text);
+        font-size: 13.5px;
+        font-weight: 700;
+    }
+
+    .account-link-tile-title small {
+        color: var(--muted);
+        font-size: 11.5px;
+        line-height: 1.5;
+    }
+
+.account-link-accounts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.account-link-account {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface-raised);
+    min-width: 0;
+}
+
+.account-link-account-avatar {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.account-link-account-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    flex: 1;
+    min-width: 0;
+}
+
+    .account-link-account-copy strong {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 700;
+        overflow-wrap: anywhere;
+    }
+
+    .account-link-account-copy small {
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+
+.account-link-account-action {
+    flex: none;
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color .2s ease, color .2s ease, box-shadow .2s ease;
+}
+
+.account-link-tile-foot {
+    display: flex;
+    margin-top: auto;
+}
+
+    .account-link-tile-foot .account-link-action {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+    }
+
+.account-link-demo {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgba(240, 180, 41, .16);
+    color: #d9a11c;
+    font-size: 10px;
+    font-style: normal;
+    font-weight: 700;
+    letter-spacing: .2px;
+}
+
+.theme-light .account-link-demo {
+    background: rgba(200, 140, 0, .14);
+    color: #a97a00;
+}
+
+.account-link-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+    .account-link-status i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+        opacity: .65;
+    }
+
+    .account-link-status.is-on {
+        border-color: rgba(39, 183, 165, .38);
+        background: var(--accent-soft);
+        color: var(--accent);
+    }
+
+        .account-link-status.is-on i {
+            opacity: 1;
+            box-shadow: 0 0 8px rgba(39, 183, 165, .8);
+        }
+
+.account-link-action {
+    height: 34px;
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color .2s ease, color .2s ease, box-shadow .2s ease, background .2s ease;
+}
+
+    .account-link-action.is-connect {
+        border-color: rgba(39, 183, 165, .45);
+        color: var(--accent);
+    }
+
+.account-links-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin-top: 12px;
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 1.6;
+}
+
+    .account-links-note svg {
+        flex: none;
+        margin-top: 2px;
+    }
+
+
+/* ===== Connect dialog (placeholder for the backend) ===== */
+.account-link-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 300;
+    display: grid;
+    place-items: center;
+    padding: 18px;
+    background: rgba(3, 9, 16, .62);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+}
+
+.theme-light .account-link-scrim {
+    background: rgba(12, 24, 38, .42);
+}
+
+.account-link-dialog {
+    width: min(432px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: 18px;
+    background: var(--surface-raised);
+    box-shadow: 0 26px 70px rgba(0, 0, 0, .45);
+    color: var(--text);
+    animation: aqTourCardIn .2s ease both;
+}
+
+.account-link-dialog-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+    .account-link-dialog-head h2 {
+        margin: 0;
+        font-size: 17px;
+        color: var(--text);
+    }
+
+    .account-link-dialog-head small {
+        color: var(--muted);
+        font-size: 12px;
+    }
+
+.account-link-dialog-body {
+    color: var(--text-secondary);
+    font-size: 13.5px;
+    line-height: 1.8;
+}
+
+.account-link-dialog-steps {
+    margin: 0;
+    padding-inline-start: 20px;
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.9;
+}
+
+.account-link-dialog-multi {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px dashed rgba(39, 183, 165, .38);
+    border-radius: 12px;
+    background: var(--accent-soft);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    line-height: 1.7;
+}
+
+.account-link-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.account-link-dialog-ghost {
+    height: 42px;
+    padding: 0 18px;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.account-link-dialog-primary {
+    height: 42px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #2fcab6, #159b8e);
+    color: #fff;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 8px 20px rgba(39, 183, 165, .28);
+}
+
+@media (max-width: 560px) {
+    .account-link-tile {
+        padding: 10px;
+    }
+
+    .account-link-status {
+        font-size: 11px;
+        padding: 3px 8px;
+    }
+
+    .account-link-account {
+        flex-wrap: wrap;
+        gap: 8px;
+        row-gap: 8px;
+        padding: 8px;
+    }
+
+    .account-link-account-copy {
+        flex-basis: calc(100% - 38px);
+    }
+
+    .account-link-account-action {
+        width: 100%;
+        height: 34px;
+        font-size: 12px;
+    }
+
+    .account-link-action {
+        height: 38px;
+    }
+
+    .account-link-dialog {
+        padding: 18px;
+    }
+
+    .account-link-dialog-actions {
+        flex-direction: column-reverse;
+    }
+
+    .account-link-dialog-ghost,
+    .account-link-dialog-primary {
+        width: 100%;
+    }
+}
+
+/* ===== Guided tour: "want to know more?" control ===== */
+.aq-tour-expand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    margin-top: 2px;
+    padding: 9px 12px;
+    border: 1px dashed rgba(39, 183, 165, .45);
+    border-radius: 12px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: background .2s ease, border-color .2s ease;
+}
+
+.aq-tour-expand-icon {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    border: 1px solid rgba(39, 183, 165, .45);
+    border-radius: 50%;
+}
+
+.aq-tour-expand-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+    .aq-tour-expand-copy strong {
+        font-size: 12.5px;
+        font-weight: 700;
+    }
+
+    .aq-tour-expand-copy small {
+        color: var(--text-secondary);
+        font-size: 11px;
+        font-weight: 500;
+    }
+
+
+.aq-tour-dot.is-expanded {
+    background: rgba(39, 183, 165, .7);
+}
+
+@media (max-width: 520px) {
+    .aq-tour-expand {
+        padding: 8px 10px;
+        gap: 8px;
+    }
+
+    .aq-tour-expand-copy strong {
+        font-size: 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .account-link-dialog {
+        animation: none;
+    }
+}
+
+
+/* ===== Recent account-link and guided-tour controls: shared green glow + sheen (desktop only) ===== */
+@media (hover: hover) and (min-width: 901px) {
+    .account-link-action,
+    .account-link-account-action,
+    .account-link-dialog-primary,
+    .account-link-dialog-ghost,
+    .aq-tour-button,
+    .aq-tour-expand,
+    .aq-tour-restart {
+        --glow: 46, 204, 142;
+        position: relative;
+        overflow: hidden;
+        transition: box-shadow .25s ease, border-color .25s ease, color .25s ease, background .25s ease;
+    }
+
+    .account-link-account-action {
+        --glow: 239, 68, 68;
+    }
+
+        .account-link-action::after,
+        .account-link-account-action::after,
+        .account-link-dialog-primary::after,
+        .account-link-dialog-ghost::after,
+        .aq-tour-button::after,
+        .aq-tour-expand::after,
+        .aq-tour-restart::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            pointer-events: none;
+            background: linear-gradient(115deg, transparent 35%, rgba(var(--glow), .24) 50%, transparent 65%);
+            background-size: 250% 100%;
+            background-position: 120% 0;
+            background-repeat: no-repeat;
+            transition: background-position .7s ease;
+        }
+
+        .account-link-action:hover::after,
+        .account-link-account-action:hover::after,
+        .account-link-dialog-primary:hover::after,
+        .account-link-dialog-ghost:hover::after,
+        .aq-tour-button:hover::after,
+        .aq-tour-expand:hover::after,
+        .aq-tour-restart:hover::after {
+            background-position: -20% 0;
+        }
+
+        .account-link-action:hover,
+        .account-link-account-action:hover,
+        .account-link-dialog-primary:hover,
+        .account-link-dialog-ghost:hover,
+        .aq-tour-button:hover,
+        .aq-tour-expand:hover,
+        .aq-tour-restart:hover {
+            border-color: rgba(var(--glow), .8);
+            box-shadow: 0 0 0 1px rgba(var(--glow), .32), 0 0 18px rgba(var(--glow), .4), inset 0 0 14px rgba(var(--glow), .12);
+        }
+
+        .account-link-action:hover,
+        .account-link-account-action:hover {
+            color: rgb(var(--glow));
+        }
+
+    .aq-tour-next:hover {
+        background: #2fc9b5;
+        transform: none;
+    }
+
+    .aq-tour-expand:hover {
+        background: rgba(39, 183, 165, .18);
+    }
+
+    .aq-tour-restart:hover {
+        color: rgb(var(--glow));
+    }
+}
+
+/* ===== Touch press feedback for the same account-link and tour controls ===== */
+@media (hover: none) and (pointer: coarse) {
+    .account-link-action,
+    .account-link-account-action,
+    .account-link-dialog-primary,
+    .account-link-dialog-ghost,
+    .aq-tour-button,
+    .aq-tour-expand {
+        --glow: 46, 204, 142;
+        position: relative;
+        overflow: hidden;
+        transition: box-shadow .25s ease, border-color .25s ease, color .25s ease, background .25s ease;
+    }
+
+    .account-link-account-action {
+        --glow: 239, 68, 68;
+    }
+
+        .account-link-action::after,
+        .account-link-account-action::after,
+        .account-link-dialog-primary::after,
+        .account-link-dialog-ghost::after,
+        .aq-tour-button::after,
+        .aq-tour-expand::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            pointer-events: none;
+            background: linear-gradient(115deg, transparent 35%, rgba(var(--glow), .24) 50%, transparent 65%);
+            background-size: 250% 100%;
+            background-position: 120% 0;
+            background-repeat: no-repeat;
+        }
+
+        .account-link-action:active:not(:disabled),
+        .account-link-account-action:active:not(:disabled),
+        .account-link-dialog-primary:active:not(:disabled),
+        .account-link-dialog-ghost:active:not(:disabled),
+        .aq-tour-button:active:not(:disabled),
+        .aq-tour-expand:active:not(:disabled) {
+            border-color: rgba(var(--glow), .8);
+            box-shadow: 0 0 0 1px rgba(var(--glow), .32), 0 0 18px rgba(var(--glow), .4), inset 0 0 14px rgba(var(--glow), .12);
+        }
+
+            .account-link-action:active:not(:disabled)::after,
+            .account-link-account-action:active:not(:disabled)::after,
+            .account-link-dialog-primary:active:not(:disabled)::after,
+            .account-link-dialog-ghost:active:not(:disabled)::after,
+            .aq-tour-button:active:not(:disabled)::after,
+            .aq-tour-expand:active:not(:disabled)::after {
+                animation: aqTouchSheen .7s ease both;
+            }
+
+        .account-link-action:active:not(:disabled),
+        .account-link-account-action:active:not(:disabled) {
+            color: rgb(var(--glow));
+        }
+
+    .aq-tour-next:active:not(:disabled) {
+        background: #2fc9b5;
+        transform: none;
+    }
+
+    .aq-tour-expand:active:not(:disabled) {
+        background: rgba(39, 183, 165, .18);
+    }
+}
+
+@keyframes aqTouchSheen {
+    from {
+        background-position: 120% 0;
+    }
+
+    to {
+        background-position: -20% 0;
+    }
 }

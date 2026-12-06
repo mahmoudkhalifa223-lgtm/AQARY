@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./AQARLY.css";
 import aqaryLogo from "./assets/aqary-logo.jsx";
 
@@ -351,6 +351,183 @@ const accountCopy = {
     },
 };
 
+const LINKED_ACCOUNTS_KEY = "aqarly_linked_accounts";
+
+const accountLinksCopy = {
+    ar: {
+        title: "ربط الحسابات",
+        subtitle: "اربط صفحاتك الاجتماعية عشان تنشر إعلاناتك من AQARY على طول.",
+        connected: "متصل",
+        notConnected: "غير متصل",
+        demoBadge: "تجريبي",
+        demoHandle: "حساب تجريبي — مش مربوط فعليًا",
+        hint: "تقدر تربط صفحتك وتنشر منها",
+        connect: "ربط",
+        disconnect: "فصل",
+        addAnother: "ربط حساب آخر",
+        accountsConnected: (count) => (count === 1 ? "حساب واحد متصل" : count === 2 ? "حسابين متصلين" : `${count} حسابات متصلة`),
+        note: "دي معاينة للواجهة. الربط الحقيقي هيتفعّل مع الباك إند وصلاحيات المنصات.",
+        dialogTitle: (name) => `ربط حساب ${name}`,
+        dialogAddTitle: (name) => `ربط حساب آخر على ${name}`,
+        dialogState: "لسه مش متاح فعليًا",
+        dialogBody: (name) => `هيتم فتح صفحة تسجيل الدخول من ${name} عشان توافق على ربط صفحتك بـ AQARY.`,
+        dialogMulti: "تقدر تربط أكتر من حساب على نفس المنصة، وكل حساب تنشر عليه لوحده.",
+        dialogSteps: [
+            "تختار الصفحة أو الحساب اللي عايز تربطه",
+            "توافق على صلاحية النشر",
+            "ترجع هنا وتلاقيه متصل وتقدر تنشر منه",
+        ],
+        dialogPlaceholder: "الربط الحقيقي لسه مش متاح. الخطوة دي معاينة لشكل الربط بس، ومفيش أي حساب اتصل بأي منصة. أول ما الباك إند يجهز، الزرار ده هيفتح تسجيل الدخول الحقيقي من المنصة.",
+        continue: "متابعة",
+        cancel: "إلغاء",
+        done: "تمام",
+    },
+    en: {
+        title: "Connected accounts",
+        subtitle: "Link your social pages so you can publish ads straight from AQARY.",
+        connected: "Connected",
+        notConnected: "Not connected",
+        demoBadge: "Demo",
+        demoHandle: "Demo account — not really connected",
+        hint: "Link your page to publish from here",
+        connect: "Connect",
+        disconnect: "Disconnect",
+        addAnother: "Connect another account",
+        accountsConnected: (count) => (count === 1 ? "1 account connected" : `${count} accounts connected`),
+        note: "This is a preview of the interface. Real linking arrives with the backend and the platform permissions.",
+        dialogTitle: (name) => `Connect your ${name} account`,
+        dialogAddTitle: (name) => `Connect another ${name} account`,
+        dialogState: "Not available yet",
+        dialogBody: (name) => `We will open the ${name} sign-in page so you can approve linking your page to AQARY.`,
+        dialogMulti: "You can connect more than one account per platform, and publish to each one on its own.",
+        dialogSteps: [
+            "Pick the page or account you want to link",
+            "Approve the publishing permission",
+            "Come back here and publish from it",
+        ],
+        dialogPlaceholder: "Real linking is not available yet. This step only previews what connecting will look like, and no account is connected to any platform. Once the backend is ready, this button will open the real platform sign-in.",
+        continue: "Continue",
+        cancel: "Cancel",
+        done: "Got it",
+    },
+};
+
+// Demo data on purpose: two Facebook accounts and one Instagram account start "connected",
+// so both the multi-account tile and the single-account tile are visible.
+// Nothing here touches a real social account; the backend will own this later.
+const DEFAULT_LINKED_ACCOUNTS = {
+    facebook: [
+        { id: "facebook-demo-1", ar: "صفحة عقارات تجريبية 1", en: "Demo real estate page 1", handle: "facebook.com/demo-realestate-1" },
+        { id: "facebook-demo-2", ar: "صفحة عقارات تجريبية 2", en: "Demo real estate page 2", handle: "facebook.com/demo-realestate-2" },
+    ],
+    instagram: [
+        { id: "instagram-demo-1", ar: "@broker.realestate", en: "@broker.realestate", handle: "instagram.com/broker.realestate" },
+    ],
+    tiktok: [],
+    x: [],
+};
+
+// A platform can hold several accounts, so every platform maps to a list.
+// Older saved state kept one true/false per platform; true becomes one demo account.
+function normalizeLinkedAccounts(platformId, value) {
+    if (Array.isArray(value)) {
+        return value
+            .filter((account) => account && typeof account === "object" && account.id)
+            .map((account) => ({
+                id: String(account.id),
+                ar: String(account.ar || account.en || account.name || ""),
+                en: String(account.en || account.ar || account.name || ""),
+                handle: String(account.handle || ""),
+            }));
+    }
+    if (value === true) {
+        return (DEFAULT_LINKED_ACCOUNTS[platformId] || []).slice(0, 1).map((account) => ({ ...account }));
+    }
+    return [];
+}
+
+function loadLinkedAccounts() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(LINKED_ACCOUNTS_KEY) || "null");
+        if (saved && typeof saved === "object") {
+            const restored = {};
+            MARKETING_PLATFORMS.forEach((platform) => {
+                restored[platform.id] = normalizeLinkedAccounts(platform.id, saved[platform.id]);
+            });
+            return restored;
+        }
+    } catch (error) {
+        console.error("Could not read linked accounts:", error);
+    }
+    return MARKETING_PLATFORMS.reduce((next, platform) => {
+        next[platform.id] = (DEFAULT_LINKED_ACCOUNTS[platform.id] || []).map((account) => ({ ...account }));
+        return next;
+    }, {});
+}
+
+function accountInitial(account, lang) {
+    const label = String((lang === "ar" ? account.ar : account.en) || account.handle || "")
+        .replace(/[^\p{L}\p{N}\s]/gu, " ")
+        .trim();
+    const firstWord = label.split(/\s+/).filter(Boolean)[0] || "A";
+    return Array.from(firstWord)[0].toUpperCase();
+}
+
+function AccountLinkDialog({ platform, label, copy, mode = "connect", onClose }) {
+    const [stage, setStage] = useState("intro");
+
+    useEffect(() => {
+        const onKeyDown = (event) => {
+            if (event.key === "Escape") onClose();
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [onClose]);
+
+    return (
+        <div className="account-link-scrim" role="presentation" onClick={onClose}>
+            <div
+                className="account-link-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="account-link-dialog-title"
+                onClick={(event) => event.stopPropagation()}
+            >
+                <div className="account-link-dialog-head">
+                    <span className={`marketing-platform-mark ${platform}`}><PlatformLogo platform={platform} size={22} /></span>
+                    <div>
+                        <h2 id="account-link-dialog-title">{mode === "add" ? copy.dialogAddTitle(label) : copy.dialogTitle(label)}</h2>
+                        <small>{copy.dialogState}</small>
+                    </div>
+                </div>
+
+                {stage === "intro" ? (
+                    <>
+                        <p className="account-link-dialog-body">{copy.dialogBody(label)}</p>
+                        <ol className="account-link-dialog-steps">
+                            {copy.dialogSteps.map((item) => <li key={item}>{item}</li>)}
+                        </ol>
+                        <p className="account-link-dialog-multi">{copy.dialogMulti}</p>
+                    </>
+                ) : (
+                    <p className="account-link-dialog-body">{copy.dialogPlaceholder}</p>
+                )}
+
+                <div className="account-link-dialog-actions">
+                    {stage === "intro" ? (
+                        <>
+                            <button type="button" className="account-link-dialog-ghost" onClick={onClose}>{copy.cancel}</button>
+                            <button type="button" className="account-link-dialog-primary" onClick={() => setStage("placeholder")}>{copy.continue}</button>
+                        </>
+                    ) : (
+                        <button type="button" className="account-link-dialog-primary" onClick={onClose}>{copy.done}</button>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout }) {
     const c = accountCopy[lang] || accountCopy.ar;
     const [form, setForm] = useState(() => ({
@@ -361,6 +538,32 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout }) {
     }));
     const [notice, setNotice] = useState("");
     const [error, setError] = useState("");
+    const links = accountLinksCopy[lang] || accountLinksCopy.ar;
+    const [linkedAccounts, setLinkedAccounts] = useState(loadLinkedAccounts);
+    const [linkDialog, setLinkDialog] = useState(null);
+
+    // Browser-only demo state until the backend owns the real connections.
+    useEffect(() => {
+        try {
+            localStorage.setItem(LINKED_ACCOUNTS_KEY, JSON.stringify(linkedAccounts));
+        } catch (storageError) {
+            console.error("Could not save linked accounts:", storageError);
+        }
+    }, [linkedAccounts]);
+
+    const platformLabel = (platformId) => {
+        const platform = MARKETING_PLATFORMS.find((item) => item.id === platformId);
+        if (!platform) return platformId;
+        return platformId === "x" ? "X" : platform.label;
+    };
+
+    const disconnectAccount = (platformId, accountId) => {
+        setLinkedAccounts((current) => ({
+            ...current,
+            [platformId]: (current[platformId] || []).filter((account) => account.id !== accountId),
+        }));
+        setNotice("");
+    };
 
     const update = (key) => (event) => {
         setForm((current) => ({ ...current, [key]: event.target.value }));
@@ -489,6 +692,76 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout }) {
                         </button>
                     </section>
                 </div>
+
+                <section className="account-card account-links-card">
+                    <div className="account-card-title">
+                        <h2>{links.title}</h2>
+                        <p>{links.subtitle}</p>
+                    </div>
+                    <div className="account-link-list">
+                        {MARKETING_PLATFORMS.map((platform) => {
+                            const accounts = linkedAccounts[platform.id] || [];
+                            const isLinked = accounts.length > 0;
+                            return (
+                                <article className={`account-link-tile ${isLinked ? "is-linked" : ""}`} key={platform.id}>
+                                    <div className="account-link-tile-head">
+                                        <span className={`marketing-platform-mark ${platform.id}`}><PlatformLogo platform={platform.id} size={19} /></span>
+                                        <div className="account-link-tile-title">
+                                            <strong>{platformLabel(platform.id)}</strong>
+                                            <small>{isLinked ? links.accountsConnected(accounts.length) : links.hint}</small>
+                                        </div>
+                                        <span className={`account-link-status ${isLinked ? "is-on" : ""}`}><i />{isLinked ? links.connected : links.notConnected}</span>
+                                    </div>
+
+                                    {isLinked && (
+                                        <ul className="account-link-accounts">
+                                            {accounts.map((account) => (
+                                                <li className="account-link-account" key={account.id}>
+                                                    <span className="account-link-account-avatar" aria-hidden="true">{accountInitial(account, lang)}</span>
+                                                    <div className="account-link-account-copy">
+                                                        <strong>
+                                                            <span className="account-link-account-name">{lang === "ar" ? account.ar : account.en}</span>
+                                                            <em className="account-link-demo">{links.demoBadge}</em>
+                                                        </strong>
+                                                        <small>{account.handle || links.demoHandle}</small>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        className="account-link-account-action"
+                                                        onClick={() => disconnectAccount(platform.id, account.id)}
+                                                    >
+                                                        {links.disconnect}
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+
+                                    <div className="account-link-tile-foot">
+                                        {isLinked ? (
+                                            <button
+                                                type="button"
+                                                className="account-link-action account-link-add"
+                                                onClick={() => setLinkDialog({ platformId: platform.id, mode: "add" })}
+                                            >
+                                                <Icon name="plus" size={15} /> {links.addAnother}
+                                            </button>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                className="account-link-action is-connect"
+                                                onClick={() => setLinkDialog({ platformId: platform.id, mode: "connect" })}
+                                            >
+                                                {links.connect}
+                                            </button>
+                                        )}
+                                    </div>
+                                </article>
+                            );
+                        })}
+                    </div>
+                    <small className="account-links-note"><Icon name="info" size={14} /> {links.note}</small>
+                </section>
             </div>
 
             <div className="account-actions">
@@ -496,6 +769,16 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout }) {
                 <button type="button" className="account-cancel" onClick={handleCancel}>{c.cancel}</button>
                 <button type="submit" className="account-save">{c.save}</button>
             </div>
+
+            {linkDialog && (
+                <AccountLinkDialog
+                    platform={linkDialog.platformId}
+                    label={platformLabel(linkDialog.platformId)}
+                    copy={links}
+                    mode={linkDialog.mode}
+                    onClose={() => setLinkDialog(null)}
+                />
+            )}
         </form>
     );
 }
@@ -3059,11 +3342,984 @@ function EntryFlow({ lang, setLang, theme, setTheme, onFinish }) {
 }
 
 
+/* ============================================================
+   GUIDED TOUR - first-login walkthrough (frontend only)
+   The tour opens short: one stop per core section. Every part can be
+   expanded with "want to know more?" into its detailed steps, so the
+   full walkthrough is still there for anyone who asks for it.
+   ============================================================ */
+
+const TOUR_STORAGE_KEY = "aqarly_tour_completed";
+
+const tourUiText = {
+    ar: {
+        dialog: "الجولة التعريفية",
+        partOf: (index, total) => `الجزء ${index} من ${total}`,
+        stepOf: (index, total) => `${index} من ${total}`,
+        back: "رجوع",
+        skip: "تخطي",
+        next: "التالي",
+        finish: "تمام، يلا نبدأ",
+        restart: "إعادة الجولة من الأول",
+        progressLabel: "تقدم الجولة",
+        expand: "تحب تعرف أكتر عن الجزء ده؟",
+        expandSub: "نضيف خطوات تفصيلية عن الجزء ده",
+        welcomeTitle: (name) => (name ? `أهلاً ${name}، خلينا نتعرف على أقاري في دقيقة` : "أهلاً بيك، خلينا نتعرف على أقاري في دقيقة"),
+        welcomeBody: "جولة قصيرة على الأجزاء الأساسية. تقدر ترجع لأي خطوة، تعدّي أي جزء، أو تقفلها في أي وقت. ولو حبيت تفاصيل أكتر عن أي جزء، هتلاقي زرار في آخر كل جزء.",
+        parts: {
+            intro: "البداية",
+            menu: "القائمة الجانبية",
+            dashboard: "لوحة التحكم",
+            properties: "العقارات",
+            details: "تفاصيل العقار",
+            marketing: "التسويق والإعلانات",
+            account: "الحساب",
+        },
+    },
+    en: {
+        dialog: "Guided tour",
+        partOf: (index, total) => `Part ${index} of ${total}`,
+        stepOf: (index, total) => `${index} of ${total}`,
+        back: "Back",
+        skip: "Skip",
+        next: "Next",
+        finish: "Got it, let's start",
+        restart: "Replay the tour",
+        progressLabel: "Tour progress",
+        expand: "Want to know more about this part?",
+        expandSub: "Add the detailed steps for this part",
+        welcomeTitle: (name) => (name ? `Hi ${name}, let's get to know AQARY in a minute` : "Welcome! Let's get to know AQARY in a minute"),
+        welcomeBody: "A short walkthrough of the core sections. You can go back, skip a part, or close it at any time. If you want more detail on a part, there is a button at the end of each one.",
+        parts: {
+            intro: "Start",
+            menu: "Side menu",
+            dashboard: "Dashboard",
+            properties: "Properties",
+            details: "Property details",
+            marketing: "Marketing & Ads",
+            account: "Account",
+        },
+    },
+};
+
+function buildTourSteps({ hasProperties, userName }) {
+    const steps = [];
+    const welcomeAr = tourUiText.ar.welcomeTitle(userName);
+    const welcomeEn = tourUiText.en.welcomeTitle(userName);
+
+    /* ---------- Welcome (no target: centred card) ---------- */
+    steps.push({
+        part: "intro",
+        level: "main",
+        target: null,
+        ar: {
+            title: welcomeAr,
+            body: tourUiText.ar.welcomeBody,
+        },
+        en: {
+            title: welcomeEn,
+            body: tourUiText.en.welcomeBody,
+        },
+    });
+
+    /* ---------- Part: side menu ---------- */
+    steps.push({
+        part: "menu",
+        level: "main",
+        target: ".sidebar",
+        needsMenu: true,
+        noScroll: true,
+        ar: {
+            title: "القائمة الجانبية",
+            body: "من هنا بتوصل لكل حاجة في AQARY. على الكمبيوتر بتفضل ظاهرة، وعلى الموبايل بتفتح من زرار القائمة اللي فوق.",
+        },
+        en: {
+            title: "Side menu",
+            body: "Everything in AQARY is reachable from here. It stays open on a computer; on a phone you open it from the menu button at the top.",
+        },
+    });
+
+    steps.push({
+        part: "menu",
+        level: "detail",
+        target: ".workspace-switch",
+        needsMenu: true,
+        ar: {
+            title: "مساحة العمل",
+            body: "الكارت ده بيفتح صفحة حسابك: اسمك وبياناتك ومكتبك.",
+        },
+        en: {
+            title: "Your workspace",
+            body: "This card opens your account page: your name, your details and your office.",
+        },
+    });
+
+    steps.push({
+        part: "menu",
+        level: "detail",
+        target: ".navigation",
+        needsMenu: true,
+        ar: {
+            title: "أقسام التطبيق",
+            body: "تلات أقسام: لوحة التحكم، العقارات، والتسويق والإعلانات. القسم اللي انت فيه بيبان عليه علامة.",
+        },
+        en: {
+            title: "App sections",
+            body: "Three sections: Dashboard, Properties and Marketing & Ads. The section you are in is marked.",
+        },
+    });
+
+    steps.push({
+        part: "menu",
+        level: "detail",
+        target: ".sidebar-bottom",
+        needsMenu: true,
+        ar: {
+            title: "الخطة وتسجيل الخروج",
+            body: "تحت بتلاقي كارت المنصة، وزر تسجيل الخروج اللي بيرجعك لشاشة الدخول.",
+        },
+        en: {
+            title: "Plan and log out",
+            body: "At the bottom: the platform card, and the log out button that takes you back to the login screen.",
+        },
+    });
+
+    /* ---------- Part: dashboard ---------- */
+    steps.push({
+        part: "dashboard",
+        level: "main",
+        target: ".welcome-section",
+        nav: "dashboard",
+        ar: {
+            title: "لوحة التحكم",
+            body: "أول شاشة بعد الدخول. من هنا تختار الفترة (7 أو 30 أو 90 يوم)، وزر إضافة عقار بينقلك على طول للعقارات.",
+        },
+        en: {
+            title: "Dashboard",
+            body: "The first screen after logging in. Pick the period (7, 30 or 90 days); Add property takes you straight to Properties.",
+        },
+    });
+
+    steps.push({
+        part: "dashboard",
+        level: "main",
+        target: ".dashboard-stats-grid",
+        ar: {
+            title: "المؤشرات الأربعة",
+            body: "العقارات النشطة، الإعلانات المنشورة، التفاعلات الجديدة، والعملاء المهتمين. دوس على أي كارت يتكبّر ويعرض تفاصيله.",
+        },
+        en: {
+            title: "The four numbers",
+            body: "Active properties, published ads, new interactions and interested customers. Tap any card to expand it.",
+        },
+    });
+
+    steps.push({
+        part: "dashboard",
+        level: "detail",
+        target: ".marketing-panel",
+        ar: {
+            title: "أداء الإعلانات",
+            body: "ملخص المشاهدات والتفاعلات، ونصيب كل منصة من التفاعل.",
+        },
+        en: {
+            title: "Marketing performance",
+            body: "A summary of views and interactions, and how much each platform contributes.",
+        },
+    });
+
+    steps.push({
+        part: "dashboard",
+        level: "detail",
+        target: ".top-properties-panel",
+        ar: {
+            title: "العقارات الأكثر جذبًا",
+            body: "ترتيب عقاراتك حسب التفاعل، وزر كل العقارات بينقلك لقسم العقارات.",
+        },
+        en: {
+            title: "Top-performing properties",
+            body: "Your properties ranked by interactions. All properties jumps to the Properties section.",
+        },
+    });
+
+    steps.push({
+        part: "dashboard",
+        level: "detail",
+        target: ".dashboard-activity-grid",
+        ar: {
+            title: "التفاعلات والعملاء",
+            body: "أحدث التعليقات اللي وصلت على إعلاناتك، وجنبها العملاء الأكثر اهتمامًا مرتبين حسب التحليل.",
+        },
+        en: {
+            title: "Interactions and customers",
+            body: "The latest comments on your ads, next to the customers ranked by detected interest.",
+        },
+    });
+
+    steps.push({
+        part: "dashboard",
+        level: "detail",
+        target: ".dashboard-alerts-panel",
+        ar: {
+            title: "التنبيهات وآخر النشاط",
+            body: "آخر الأحداث على حسابك: إعلان اتنشر، إعلان فشل، أو عميل جديد اهتمامه عالي.",
+        },
+        en: {
+            title: "Alerts and recent activity",
+            body: "What happened on your account: an ad published, an ad that failed, a high-interest customer.",
+        },
+    });
+
+    /* ---------- Part: properties ---------- */
+    steps.push({
+        part: "properties",
+        level: "main",
+        target: ".properties-tabs",
+        nav: "properties",
+        ar: {
+            title: "قسم العقارات",
+            body: "فيه تابين: إضافة عقار، وعقاراتي. كل عقار بتضيفه بيبدأ من هنا.",
+        },
+        en: {
+            title: "Properties",
+            body: "Two tabs: Add property and My properties. Every property you add starts here.",
+        },
+    });
+
+    steps.push({
+        part: "properties",
+        level: "main",
+        target: ".property-form",
+        ar: {
+            title: "إضافة عقار",
+            body: "الفورم مقسوم 4 أقسام: المعلومات الأساسية، المواصفات، السعر، والوصف والصور. لو حبيت، الجولة تشرحهم واحد واحد.",
+        },
+        en: {
+            title: "Add a property",
+            body: "The form has four sections: basic information, specifications, price, and description with media. The tour can walk through each one if you want.",
+        },
+    });
+
+    steps.push({
+        part: "properties",
+        level: "detail",
+        target: ".property-form .property-form-section:nth-of-type(1)",
+        ar: {
+            title: "المعلومات الأساسية",
+            body: "اسم العقار، بيع ولا إيجار، نوع العقار، المنطقة، واسم المشروع لو موجود.",
+        },
+        en: {
+            title: "Basic information",
+            body: "Property title, sale or rent, property type, location, and the project name if there is one.",
+        },
+    });
+
+    steps.push({
+        part: "properties",
+        level: "detail",
+        target: ".property-form .property-form-section:nth-of-type(2)",
+        ar: {
+            title: "مواصفات العقار",
+            body: "المساحة بالمتر، عدد غرف النوم والحمامات، ومستوى التشطيب.",
+        },
+        en: {
+            title: "Property specifications",
+            body: "Area in square meters, bedrooms, bathrooms and the finishing level.",
+        },
+    });
+
+    steps.push({
+        part: "properties",
+        level: "detail",
+        target: ".property-form .property-form-section:nth-of-type(3)",
+        ar: {
+            title: "السعر والتفاصيل المالية",
+            body: "السعر المطلوب بالجنيه، وخيار إن السعر قابل للتفاوض.",
+        },
+        en: {
+            title: "Price and financial details",
+            body: "The asking price in EGP, and whether the price is negotiable.",
+        },
+    });
+
+    steps.push({
+        part: "properties",
+        level: "detail",
+        target: ".property-form .property-form-section:nth-of-type(4)",
+        ar: {
+            title: "الوصف والصور",
+            body: "وصف إضافي للعقار، وصور وفيديوهات. الوسائط بتتحفظ في المتصفح لحد ما الباك إند يتربط.",
+        },
+        en: {
+            title: "Description and media",
+            body: "An extra description, plus photos and videos. Media is stored in the browser until the backend is connected.",
+        },
+    });
+
+    steps.push({
+        part: "properties",
+        level: "detail",
+        target: ".property-submit",
+        ar: {
+            title: "حفظ العقار",
+            body: "لما تدوس حفظ، العقار بيتضاف لليستة والتطبيق بينقلك على التسويق تجهز إعلانه.",
+        },
+        en: {
+            title: "Save the property",
+            body: "Saving adds the property to your list and takes you to Marketing to prepare its ad.",
+        },
+    });
+
+    steps.push({
+        part: "properties",
+        level: "detail",
+        target: ".my-properties-section",
+        prep: [{ click: ".properties-tabs button:nth-child(2)" }],
+        ar: {
+            title: "عقاراتي",
+            body: "كل العقارات اللي ضفتها. دوس على أي كارت يفتح صفحة تفاصيل العقار.",
+        },
+        en: {
+            title: "My properties",
+            body: "Every property you added. Tap a card to open its details page.",
+        },
+    });
+
+    /* ---------- Part: property details ---------- */
+    if (hasProperties) {
+        steps.push({
+            part: "details",
+            level: "main",
+            target: ".property-overview-panel",
+            nav: "properties",
+            prep: [
+                { click: ".properties-tabs button:nth-child(2)" },
+                { click: ".my-property-card" },
+            ],
+            ar: {
+                title: "تفاصيل العقار",
+                body: "المعلومات والسعر والوصف. من هنا تغيّر حالة العقار (متاح، محجوز، تم البيع) أو تعدّل بياناته.",
+            },
+            en: {
+                title: "Property details",
+                body: "Facts, price and description. From here you change the status (available, reserved, sold) or edit the property.",
+            },
+        });
+
+        steps.push({
+            part: "details",
+            level: "detail",
+            target: ".property-details-grid .property-detail-panel:nth-child(2)",
+            nav: "property-details",
+            ar: {
+                title: "التسويق والتفاعلات",
+                body: "أداء التسويق والتفاعلات وسجل النشاط للعقار. الأرقام بتتفضي أول ما حسابات المنصات والباك إند يتربطوا.",
+            },
+            en: {
+                title: "Marketing and interactions",
+                body: "This property's marketing performance, interactions and activity log. Numbers stay empty until accounts and the backend are connected.",
+            },
+        });
+    } else {
+        steps.push({
+            part: "details",
+            level: "main",
+            target: ".my-properties-section",
+            prep: [{ click: ".properties-tabs button:nth-child(2)" }],
+            ar: {
+                title: "تفاصيل العقار",
+                body: "لسه مفيش عقارات. أول ما تضيف عقار هيظهر هنا، ودوس عليه تفتح صفحة التفاصيل بالسعر والوصف وحالة العقار.",
+            },
+            en: {
+                title: "Property details",
+                body: "No properties yet. Once you add one it appears here; tap it to open its details with price, description and status.",
+            },
+        });
+    }
+
+    /* ---------- Part: marketing & ads ---------- */
+    if (hasProperties) {
+        steps.push({
+            part: "marketing",
+            level: "main",
+            target: ".marketing-builder",
+            nav: "marketing",
+            prep: [{ click: ".marketing-mobile-tabs button:nth-child(1)" }],
+            ar: {
+                title: "تجهيز الإعلان",
+                body: "اختار العقار، والمنصات (فيسبوك وإنستجرام)، وانشر دلوقتي ولا في وقت محدد.",
+            },
+            en: {
+                title: "Set up the ad",
+                body: "Pick the property, the platforms (Facebook and Instagram), and publish now or at a set time.",
+            },
+        });
+
+        steps.push({
+            part: "marketing",
+            level: "detail",
+            target: ".marketing-copy-heading",
+            prep: [{ click: ".marketing-mobile-tabs button:nth-child(1)" }],
+            ar: {
+                title: "نص الإعلان",
+                body: "التطبيق بيقترح كوبي جاهز من بيانات العقار، وتقدر تعدّله أو تكتب من الأول، وتوافق قبل النشر.",
+            },
+            en: {
+                title: "Ad copy",
+                body: "The app suggests copy from the property data. Edit it or write your own, and approve it before publishing.",
+            },
+        });
+
+        steps.push({
+            part: "marketing",
+            level: "detail",
+            target: ".marketing-preview-panel",
+            prep: [{ click: ".marketing-mobile-tabs button:nth-child(2)" }],
+            ar: {
+                title: "معاينة البوست",
+                body: "شكل الإعلان قبل النشر: الصور والنص زي ما هيظهر على المنصة.",
+            },
+            en: {
+                title: "Post preview",
+                body: "How the ad will look before publishing: the media and the copy, as it appears on the platform.",
+            },
+        });
+
+        steps.push({
+            part: "marketing",
+            level: "detail",
+            target: ".marketing-automation-panel",
+            prep: [{ click: ".marketing-mobile-tabs button:nth-child(3)" }],
+            ar: {
+                title: "اكتشاف العملاء",
+                body: "بعد النشر، التطبيق بيراقب التعليقات في الخلفية ويرصد اللي اهتمامه عالي.",
+            },
+            en: {
+                title: "Customer discovery",
+                body: "After publishing, the app watches comments in the background and flags the high-interest ones.",
+            },
+        });
+
+        steps.push({
+            part: "marketing",
+            level: "detail",
+            target: ".marketing-campaigns-panel",
+            prep: [{ click: ".marketing-mobile-tabs button:nth-child(4)" }],
+            ar: {
+                title: "حملاتك",
+                body: "كل الإعلانات المحفوظة، مقسومة حسب العقار، ومن هنا تعدّل أو تمسح أي حملة.",
+            },
+            en: {
+                title: "Your campaigns",
+                body: "Every saved ad, grouped by property. Edit or delete a campaign from here.",
+            },
+        });
+    } else {
+        steps.push({
+            part: "marketing",
+            level: "main",
+            target: ".marketing-empty-state",
+            nav: "marketing",
+            ar: {
+                title: "التسويق والإعلانات",
+                body: "التسويق بيبدأ من العقارات. أضف عقار الأول، وبعدها تجهز إعلانه من هنا.",
+            },
+            en: {
+                title: "Marketing & Ads",
+                body: "Marketing starts from your properties. Add one first, then prepare its ad here.",
+            },
+        });
+    }
+
+    /* ---------- Part: account ---------- */
+    steps.push({
+        part: "account",
+        level: "main",
+        target: ".account-hero",
+        nav: "account",
+        ar: {
+            title: "صفحة الحساب",
+            body: "صورتك واسمك ومكتبك. بتوصلها من كارت مساحة العمل أو من اسمك فوق.",
+        },
+        en: {
+            title: "Account page",
+            body: "Your photo, name and office. Reach it from the workspace card or your name at the top.",
+        },
+    });
+
+    steps.push({
+        part: "account",
+        level: "detail",
+        target: ".account-main-card",
+        ar: {
+            title: "بياناتك",
+            body: "الاسم، الموبايل، الإيميل، والمكتب. الحفظ في المتصفح دلوقتي لحد ما الباك إند يتربط.",
+        },
+        en: {
+            title: "Your details",
+            body: "Name, phone, email and office. Saved in the browser for now, until the backend is connected.",
+        },
+    });
+
+    steps.push({
+        part: "account",
+        level: "detail",
+        target: ".account-links-card",
+        ar: {
+            title: "ربط الحسابات",
+            body: "من هنا تربط صفحاتك على فيسبوك وإنستجرام وتيك توك وإكس، عشان تنشر إعلاناتك من AQARY على طول. كل منصة تقدر تربط عليها أكتر من حساب، وكل حساب بيتفصل لوحده. الربط الفعلي هيتفعّل مع الباك إند، واللي شايفه دلوقتي معاينة للشكل.",
+        },
+        en: {
+            title: "Connected accounts",
+            body: "Link your Facebook, Instagram, TikTok and X pages here so you can publish ads straight from AQARY. Each platform can hold more than one account, and each account disconnects on its own. Real linking arrives with the backend; what you see now is a preview.",
+        },
+    });
+
+    steps.push({
+        part: "account",
+        level: "detail",
+        target: ".account-side",
+        ar: {
+            title: "الأمان والخروج",
+            body: "تغيير كلمة السر (لسه مش متاح)، وتسجيل الخروج. وزرار الحفظ في آخر الصفحة.",
+        },
+        en: {
+            title: "Security and log out",
+            body: "Change password (not available yet) and log out. The save button sits at the end of the page.",
+        },
+    });
+
+    return steps;
+}
+
+const tourWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function GuidedTour({ lang, active, setActive, hasProperties, userName, onClose }) {
+    const ui = tourUiText[lang] || tourUiText.ar;
+    const allSteps = useMemo(
+        () => buildTourSteps({ hasProperties, userName }),
+        [hasProperties, userName]
+    );
+
+    // Parts whose detailed steps the user asked to see.
+    const [expandedParts, setExpandedParts] = useState([]);
+    const visibleSteps = useMemo(
+        () => allSteps.filter((item) => item.level === "main" || expandedParts.includes(item.part)),
+        [allSteps, expandedParts]
+    );
+    const total = visibleSteps.length;
+
+    const [index, setIndex] = useState(0);
+    const safeIndex = Math.max(0, Math.min(index, total - 1));
+    const step = visibleSteps[safeIndex] || visibleSteps[0];
+
+    const [rect, setRect] = useState(null);
+    const [cardHeight, setCardHeight] = useState(0);
+    const cardRef = useRef(null);
+    const preparedRef = useRef(-1);
+
+    const partOrder = useMemo(() => {
+        const order = [];
+        allSteps.forEach((item) => {
+            if (!order.includes(item.part)) order.push(item.part);
+        });
+        return order;
+    }, [allSteps]);
+
+    const partIndex = partOrder.indexOf(step.part) + 1;
+    const copy = step[lang] || step.ar;
+
+    const detailCount = (part) => allSteps.filter((item) => item.part === part && item.level === "detail").length;
+    const followingStep = visibleSteps[safeIndex + 1];
+    const isLastOfPart = !followingStep || followingStep.part !== step.part;
+    const canExpand = step.level === "main"
+        && isLastOfPart
+        && detailCount(step.part) > 0
+        && !expandedParts.includes(step.part);
+
+    const expandPart = () => {
+        if (!canExpand) return;
+        setExpandedParts((current) => (current.includes(step.part) ? current : [...current, step.part]));
+        setIndex(safeIndex + 1);
+    };
+
+    /* Navigate the app and switch tabs so the highlighted part is on screen. */
+    useEffect(() => {
+        let cancelled = false;
+        if (preparedRef.current === safeIndex) return undefined;
+        preparedRef.current = safeIndex;
+
+        const clickWhenReady = async (selector) => {
+            for (let attempt = 0; attempt < 14; attempt += 1) {
+                if (cancelled) return;
+                const element = document.querySelector(selector);
+                if (element) {
+                    element.click();
+                    return;
+                }
+                await tourWait(70);
+            }
+        };
+
+        const prepare = async () => {
+            const menuButton = document.querySelector(".mobile-menu-button");
+            const isMobile = menuButton && window.getComputedStyle(menuButton).display !== "none";
+
+            if (step.needsMenu) {
+                if (isMobile && !document.querySelector(".sidebar-open")) {
+                    menuButton.click();
+                    await tourWait(320);
+                }
+            } else {
+                const scrim = document.querySelector(".mobile-scrim");
+                if (scrim) {
+                    scrim.click();
+                    await tourWait(160);
+                }
+            }
+
+            if (step.nav && active !== step.nav) {
+                setActive(step.nav);
+                await tourWait(180);
+                const scroller = document.querySelector(".content-area");
+                if (scroller) scroller.scrollTop = 0;
+                await tourWait(60);
+            }
+
+            for (const action of step.prep || []) {
+                if (action.click) {
+                    await clickWhenReady(action.click);
+                    await tourWait(150);
+                }
+            }
+        };
+
+        prepare();
+        return () => {
+            cancelled = true;
+        };
+    }, [safeIndex, step, active, setActive]);
+
+    /* Follow the highlighted element: scroll it into view, then keep its box fresh. */
+    useEffect(() => {
+        let cancelled = false;
+        const timers = [];
+        const target = step.target;
+
+        const readRect = () => {
+            if (cancelled) return;
+            const element = target ? document.querySelector(target) : null;
+            if (!element) {
+                setRect(null);
+                return;
+            }
+            const box = element.getBoundingClientRect();
+            setRect((previous) => {
+                if (
+                    previous &&
+                    Math.abs(previous.top - box.top) < 0.5 &&
+                    Math.abs(previous.left - box.left) < 0.5 &&
+                    Math.abs(previous.width - box.width) < 0.5 &&
+                    Math.abs(previous.height - box.height) < 0.5
+                ) {
+                    return previous;
+                }
+                return {
+                    top: box.top,
+                    left: box.left,
+                    width: box.width,
+                    height: box.height,
+                    inSidebar: Boolean(element.closest(".sidebar")),
+                };
+            });
+        };
+
+        const scrollTarget = () => {
+            if (step.noScroll || !target) return;
+            const element = document.querySelector(target);
+            if (!element) return;
+            const box = element.getBoundingClientRect();
+            const alreadyVisible = box.top >= 80 && box.bottom <= window.innerHeight - 80;
+            if (alreadyVisible) return;
+            const tooTall = box.height > window.innerHeight - 420;
+            element.scrollIntoView({ block: tooTall ? "start" : "center", inline: "nearest", behavior: "smooth" });
+        };
+
+        timers.push(setTimeout(scrollTarget, 240));
+        [0, 120, 300, 520, 760, 1050, 1400].forEach((delay) => {
+            timers.push(setTimeout(readRect, delay));
+        });
+
+        const onViewportChange = () => readRect();
+        window.addEventListener("resize", onViewportChange);
+        const scroller = document.querySelector(".content-area");
+        if (scroller) scroller.addEventListener("scroll", onViewportChange, { passive: true });
+
+        return () => {
+            cancelled = true;
+            timers.forEach((timer) => clearTimeout(timer));
+            window.removeEventListener("resize", onViewportChange);
+            if (scroller) scroller.removeEventListener("scroll", onViewportChange);
+        };
+    }, [safeIndex, step, active]);
+
+    useLayoutEffect(() => {
+        if (cardRef.current) {
+            const nextHeight = cardRef.current.offsetHeight;
+            setCardHeight((previous) => (Math.abs(previous - nextHeight) > 1 ? nextHeight : previous));
+        }
+    }, [safeIndex, rect, lang, total, canExpand]);
+
+    const goNext = () => {
+        if (safeIndex >= total - 1) {
+            onClose();
+            return;
+        }
+        setIndex(safeIndex + 1);
+    };
+
+    const goBack = () => {
+        setIndex(Math.max(0, safeIndex - 1));
+    };
+
+    const skipPart = () => {
+        const nextPartIndex = visibleSteps.findIndex(
+            (item, position) => position > safeIndex && item.part !== step.part
+        );
+        if (nextPartIndex === -1) {
+            onClose();
+            return;
+        }
+        setIndex(nextPartIndex);
+    };
+
+    const restart = () => {
+        preparedRef.current = -1;
+        setExpandedParts([]);
+        setIndex(0);
+    };
+
+    useEffect(() => {
+        const onKeyDown = (event) => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                onClose();
+            } else if (event.key === "ArrowRight") {
+                event.preventDefault();
+                goNext();
+            } else if (event.key === "ArrowLeft") {
+                event.preventDefault();
+                goBack();
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    });
+
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const pad = 8;
+    const gap = 18;
+    const cardWidth = Math.min(400, viewportWidth - 24);
+    const estimatedHeight = cardHeight || 250;
+    // Keep the spotlight short enough that the card still fits next to it.
+    const maxSpotHeight = Math.max(140, viewportHeight - estimatedHeight - 160);
+    const spotHeight = rect ? Math.min(rect.height, maxSpotHeight) : 0;
+
+    let cardTop = 0;
+    let cardLeft = 12;
+    let placement = "center";
+    let arrowOffset = 0;
+
+    if (rect) {
+        const spotTop = rect.top - pad;
+        const spotBottom = rect.top + spotHeight + pad;
+        const spotLeft = rect.left - pad;
+        const spotRight = rect.left + rect.width + pad;
+        const spaceBelow = viewportHeight - spotBottom - 14;
+        const spaceAbove = spotTop - 14;
+        const spaceLeft = spotLeft - 14;
+        const spaceRight = viewportWidth - spotRight - 14;
+        const centeredLeft = Math.min(
+            Math.max(12, rect.left + rect.width / 2 - cardWidth / 2),
+            viewportWidth - cardWidth - 12
+        );
+        const centeredTop = Math.min(
+            Math.max(12, rect.top + spotHeight / 2 - estimatedHeight / 2),
+            Math.max(12, viewportHeight - estimatedHeight - 14)
+        );
+
+        if (rect.inSidebar && (spaceLeft >= cardWidth + 12 || spaceRight >= cardWidth + 12)) {
+            placement = spaceLeft >= spaceRight ? "left" : "right";
+        } else if (spaceBelow >= estimatedHeight) placement = "below";
+        else if (spaceAbove >= estimatedHeight) placement = "above";
+        else if (spaceLeft >= cardWidth) placement = "left";
+        else if (spaceRight >= cardWidth) placement = "right";
+        else placement = spaceBelow >= spaceAbove ? "below" : "above";
+
+        if (placement === "below" || placement === "above") {
+            cardTop = placement === "below"
+                ? Math.min(spotBottom + gap, Math.max(12, viewportHeight - estimatedHeight - 14))
+                : Math.max(12, spotTop - gap - estimatedHeight);
+            cardLeft = centeredLeft;
+            arrowOffset = Math.min(Math.max(rect.left + rect.width / 2 - cardLeft, 26), cardWidth - 26);
+        } else {
+            cardLeft = placement === "left"
+                ? Math.max(12, spotLeft - gap - cardWidth)
+                : Math.min(spotRight + gap, viewportWidth - cardWidth - 12);
+            cardTop = centeredTop;
+            arrowOffset = Math.min(
+                Math.max(rect.top + spotHeight / 2 - cardTop, 22),
+                Math.max(22, estimatedHeight - 22)
+            );
+        }
+    } else {
+        cardLeft = Math.max(12, (viewportWidth - cardWidth) / 2);
+        cardTop = Math.max(12, (viewportHeight - estimatedHeight) / 2);
+    }
+
+    const arrowSide = { below: "top", above: "bottom", left: "right", right: "left" }[placement];
+    const arrowStyle = placement === "left" || placement === "right"
+        ? { top: arrowOffset }
+        : { left: arrowOffset };
+
+    const panels = rect
+        ? [
+            { top: 0, left: 0, right: 0, height: Math.max(0, rect.top - pad) },
+            { top: rect.top + spotHeight + pad, left: 0, right: 0, bottom: 0 },
+            {
+                top: rect.top - pad,
+                height: spotHeight + pad * 2,
+                left: 0,
+                width: Math.max(0, rect.left - pad),
+            },
+            {
+                top: rect.top - pad,
+                height: spotHeight + pad * 2,
+                left: rect.left + rect.width + pad,
+                right: 0,
+            },
+        ]
+        : [{ top: 0, left: 0, right: 0, bottom: 0 }];
+
+    return (
+        <div
+            className="aq-tour-root"
+            role="dialog"
+            aria-modal="true"
+            aria-label={ui.dialog}
+            dir={lang === "ar" ? "rtl" : "ltr"}
+        >
+            {panels.map((style, panelIndex) => (
+                <div className="aq-tour-panel" key={panelIndex} style={style} />
+            ))}
+
+            {rect && (
+                <div
+                    className="aq-tour-spot"
+                    style={{
+                        top: rect.top - pad,
+                        left: rect.left - pad,
+                        width: rect.width + pad * 2,
+                        height: spotHeight + pad * 2,
+                    }}
+                />
+            )}
+
+            <div
+                className="aq-tour-card"
+                ref={cardRef}
+                style={{ top: cardTop, left: cardLeft, width: cardWidth }}
+            >
+                {arrowSide && (
+                    <span
+                        className={`aq-tour-arrow aq-tour-arrow-${arrowSide}`}
+                        style={arrowStyle}
+                    />
+                )}
+
+                <div className="aq-tour-card-scroll">
+                    <div className="aq-tour-head">
+                        <span className="aq-tour-part">{ui.partOf(partIndex, partOrder.length)}</span>
+                        <span className="aq-tour-part-name">{ui.parts[step.part]}</span>
+                        <span className="aq-tour-count">{ui.stepOf(safeIndex + 1, total)}</span>
+                    </div>
+
+                    <h3 className="aq-tour-title">{copy.title}</h3>
+                    <p className="aq-tour-body">{copy.body}</p>
+
+                    <div className="aq-tour-dots" aria-hidden="true">
+                        {partOrder.map((part, dotIndex) => (
+                            <span
+                                key={part}
+                                className={`aq-tour-dot ${dotIndex === partIndex - 1 ? "is-active" : ""} ${dotIndex < partIndex - 1 ? "is-done" : ""} ${expandedParts.includes(part) ? "is-expanded" : ""}`}
+                            />
+                        ))}
+                    </div>
+
+                    <div
+                        className="aq-tour-progress"
+                        role="progressbar"
+                        aria-label={ui.progressLabel}
+                        aria-valuemin={1}
+                        aria-valuemax={total}
+                        aria-valuenow={safeIndex + 1}
+                    >
+                        <span style={{ width: `${((safeIndex + 1) / total) * 100}%` }} />
+                    </div>
+
+                    {canExpand && (
+                        <button type="button" className="aq-tour-expand" onClick={expandPart}>
+                            <span className="aq-tour-expand-icon" aria-hidden="true">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M12 5v14M5 12h14" />
+                                </svg>
+                            </span>
+                            <span className="aq-tour-expand-copy">
+                                <strong>{ui.expand}</strong>
+                                <small>{ui.expandSub}</small>
+                            </span>
+                        </button>
+                    )}
+
+                    <div className="aq-tour-actions">
+                        <button type="button" className="aq-tour-button aq-tour-skip" onClick={skipPart}>
+                            {ui.skip}
+                        </button>
+                        <div className="aq-tour-nav-buttons">
+                            <button
+                                type="button"
+                                className="aq-tour-button aq-tour-back"
+                                onClick={goBack}
+                                disabled={safeIndex === 0}
+                            >
+                                {ui.back}
+                            </button>
+                            <button type="button" className="aq-tour-button aq-tour-next" onClick={goNext}>
+                                {safeIndex === total - 1 ? ui.finish : ui.next}
+                            </button>
+                        </div>
+                    </div>
+
+                    {safeIndex === total - 1 && (
+                        <button type="button" className="aq-tour-restart" onClick={restart}>
+                            {ui.restart}
+                        </button>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function App() {
     // 1. Basic application states
     const [theme, setTheme] = useState("dark");
     const [lang, setLang] = useState("ar");
     const [active, setActive] = useState("dashboard");
+
+    // Guided tour (first login only)
+    const [tourOpen, setTourOpen] = useState(false);
 
     const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -3162,6 +4418,38 @@ function App() {
             console.error("Could not save entry state:", error);
         }
     }, [entryCompleted]);
+
+    // 7. Start the guided tour once, after the first login
+    useEffect(() => {
+        if (!entryCompleted) return undefined;
+
+        let tourDone = false;
+        try {
+            tourDone = localStorage.getItem(TOUR_STORAGE_KEY) === "true";
+        } catch (error) {
+            console.error("Could not read tour state:", error);
+        }
+        // ?tour=1 forces the tour open even after it was completed.
+        let forced = false;
+        try {
+            forced = new URLSearchParams(window.location.search).get("tour") === "1";
+        } catch (error) {
+            console.error("Could not read the tour query flag:", error);
+        }
+        if (tourDone && !forced) return undefined;
+
+        const timer = setTimeout(() => setTourOpen(true), 700);
+        return () => clearTimeout(timer);
+    }, [entryCompleted]);
+
+    const handleCloseTour = () => {
+        setTourOpen(false);
+        try {
+            localStorage.setItem(TOUR_STORAGE_KEY, "true");
+        } catch (error) {
+            console.error("Could not save tour state:", error);
+        }
+    };
 
     // 8. Get the current language and account role
     const t = {
@@ -3373,6 +4661,17 @@ function App() {
                     </footer>
                 </div>
             </main>
+
+            {tourOpen && (
+                <GuidedTour
+                    lang={lang}
+                    active={active}
+                    setActive={setActive}
+                    hasProperties={properties.length > 0}
+                    userName={profile.name ? profile.name.trim() : ""}
+                    onClose={handleCloseTour}
+                />
+            )}
         </div>
     );
 }

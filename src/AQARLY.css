@@ -4818,21 +4818,6 @@ button {
     font-weight: 800
 }
 
-.marketing-account-note {
-    display: flex;
-    align-items: flex-start;
-    gap: 7px;
-    margin-top: 10px;
-    color: var(--muted) !important;
-    line-height: 1.7
-}
-
-    .marketing-account-note svg {
-        flex: 0 0 auto;
-        margin-top: 2px;
-        color: var(--accent)
-    }
-
 .marketing-type-options {
     display: grid;
     grid-template-columns: repeat(2,minmax(0,1fr));
@@ -8505,20 +8490,17 @@ button.stat-card {
         width: 100%;
     }
 
-.account-link-demo {
-    padding: 1px 6px;
-    border-radius: 6px;
-    background: rgba(240, 180, 41, .16);
-    color: #d9a11c;
+.account-link-single {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 9px 12px;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+    color: var(--muted);
     font-size: 12px;
-    font-style: normal;
-    font-weight: 700;
-    letter-spacing: .2px;
-}
-
-.theme-light .account-link-demo {
-    background: rgba(200, 140, 0, .14);
-    color: #a97a00;
+    font-weight: 600;
 }
 
 .account-link-status {
@@ -8636,6 +8618,26 @@ button.stat-card {
         color: var(--muted);
         font-size: 14px;
     }
+
+.account-error-dialog {
+    gap: 14px;
+}
+
+.account-error-mark {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: rgba(240, 180, 41, .16);
+    color: #d9a11c;
+}
+
+.theme-light .account-error-mark {
+    background: rgba(200, 140, 0, .14);
+    color: #a97a00;
+}
 
 .account-link-dialog-body {
     color: var(--text-secondary);
@@ -9261,12 +9263,25 @@ body {
 
 /* ===== Publishing to a real Page ===== */
 .marketing-platform-option.is-not-ready {
-    opacity: .55;
-    cursor: not-allowed;
+    opacity: .5;
+    cursor: pointer;
+    border-style: dashed;
+    background: transparent;
 }
 
     .marketing-platform-option.is-not-ready:hover {
+        opacity: .8;
+        border-color: var(--border-strong);
+    }
+
+    .marketing-platform-option.is-not-ready strong {
+        color: var(--muted);
+    }
+
+    .marketing-platform-option.is-not-ready .marketing-platform-check {
+        color: var(--muted);
         border-color: var(--border);
+        border-style: dashed;
     }
 
 .marketing-instagram-note {

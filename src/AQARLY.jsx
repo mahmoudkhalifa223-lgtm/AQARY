@@ -345,6 +345,7 @@ function Icon({ name, size = 20 }) {
         chevron: <path d="m9 18 6-6-6-6" />,
         "chevron-down": <path d="m6 9 6 6 6-6" />,
         link: <><path d="M10 13a5 5 0 0 0 7.07 0l3-3A5 5 0 0 0 13 2.93l-1.72 1.72" /><path d="M14 11a5 5 0 0 0-7.07 0l-3 3A5 5 0 0 0 11 21.07l1.72-1.72" /></>,
+        lock: <><rect x="4.5" y="10.5" width="15" height="10.5" rx="2.2" /><path d="M8 10.5V7.6a4 4 0 0 1 8 0v2.9" /></>,
         calendar: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
         users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
         trend: <><path d="m3 17 6-6 4 4 8-9" /><path d="M15 6h6v6" /></>,
@@ -516,46 +517,51 @@ const accountCopy = {
     },
 };
 
-const LINKED_ACCOUNTS_KEY = "aqarly_linked_accounts";
-
 const accountLinksCopy = {
     ar: {
         title: "ربط الحسابات",
         subtitle: "اربط صفحاتك الاجتماعية عشان تنشر إعلاناتك من AQARY على طول.",
         connected: "متصل",
         notConnected: "غير متصل",
-        demoBadge: "تجريبي",
-        demoHandle: "حساب تجريبي — مش مربوط فعليًا",
         hint: "تقدر تربط صفحتك وتنشر منها",
         connect: "ربط",
         soon: "قريبًا",
         soonHint: "لسه مش متاح — جاي في خطوة بعد كده",
         disconnect: "فصل",
-        addAnother: "ربط حساب آخر",
+        singlePageNote: "صفحة واحدة مربوطة",
         accountsConnected: (count) => (count === 1 ? "حساب واحد متصل" : count === 2 ? "حسابين متصلين" : `${count} حسابات متصلة`),
-        note: "دي معاينة للواجهة. الربط الحقيقي هيتفعّل مع الباك إند وصلاحيات المنصات.",
-        dialogTitle: (name) => `ربط حساب ${name}`,
-        dialogAddTitle: (name) => `ربط حساب آخر على ${name}`,
+        facebookDialogTitle: "ربط صفحة فيسبوك",
+        instagramDialogTitle: "ربط حساب إنستجرام",
         dialogState: "جاهز للربط",
-        dialogBody: (name) => `هيتم فتح صفحة تسجيل الدخول من ${name} عشان توافق على ربط صفحتك بـ AQARY.`,
-        dialogMulti: "تقدر تربط أكتر من حساب على نفس المنصة، وكل حساب تنشر عليه لوحده.",
+        dialogBody: "هيتم فتح صفحة تسجيل الدخول من ميتا عشان توافق على ربط صفحتك بـ AQARY. الربط لصفحة واحدة بس.",
+        dialogMulti: "صفحة واحدة بس بتتربط بالحساب. عايز تغيّرها؟ افصل الصفحة الحالية واربط غيرها.",
         dialogSteps: [
-            "تختار الصفحة أو الحساب اللي عايز تربطه",
-            "توافق على صلاحية النشر",
-            "ترجع هنا وتلاقيه متصل وتقدر تنشر منه",
+            "تدوس متابعة وتوافق على الصلاحيات في شاشة ميتا",
+            "لو ميتا عرضتلك صفحاتك، اختار صفحة واحدة بس",
+            "ترجع هنا وتلاقي الصفحة متصلة وتقدر تنشر منها",
+        ],
+        instagramDialogBody: "هيتم فتح صفحة تسجيل الدخول من ميتا عشان توافق على ربط حساب إنستجرام بـ AQARY. الحساب لازم يكون Business أو Creator ومربوط بصفحة فيسبوك.",
+        instagramDialogMulti: "حساب إنستجرام واحد بس لكل صفحة فيسبوك. لو عندك أكتر من حساب، اللي هتختاره في شاشة ميتا هو اللي هيتربط.",
+        instagramSteps: [
+            "تدوس متابعة وتوافق على صلاحيات إنستجرام في شاشة ميتا",
+            "تختار الحساب (والبورتفوليو لو ميتا طلبته)",
+            "ترجع هنا وتلاقي حساب الإنستجرام متصل باسمه",
         ],
         dialogWorking: "بنجهز صفحة تسجيل الدخول من ميتا...",
         retry: "حاول تاني",
-        instagramNote: "إنستجرام مش بيقبل غير حساب Business أو Creator. التحويل مجاني وبياخد دقيقتين من إعدادات إنستجرام: Account type → Switch to professional account. وبعدها لازم الحساب يكون مربوط بصفحة فيسبوك. فيسبوك نفسه مش محتاج الخطوة دي.",
+        instagramOnPage: "حساب الإنستجرام جاي من صفحة فيسبوك المربوطة.",
+        instagramNote: "إنستجرام مش بيقبل غير حساب Business أو Creator. التحويل مجاني من إعدادات إنستجرام: Account type ← Switch to professional account، وبعدها لازم الحساب يكون مربوط بصفحة فيسبوك.",
+        instagramHint: "حساب مهني مربوط بصفحة فيسبوك",
         facebookNeedsPage: "فيسبوك بينشر على صفحة (Page) بس، مش على بروفايل شخصي — حتى لو البروفايل في وضع احترافي. اعمل صفحة من فيسبوك واربطها.",
         connectError: "مقدرناش نبدأ الربط. اتأكد إن دالة meta-oauth متسطبة على المشروع، وجرب تاني.",
         linkedNotice: "تم ربط الصفحة على السيرفر.",
+        linkErrorTitle: "الربط مكتملش",
+        noPageTitle: "مفيش صفحة وصلت للتطبيق",
+        createPage: "اعمل صفحة",
         linkedFacebookOnly: "تم ربط الصفحة. إنستجرام مش متصل لأن حسابه لازم يكون Business. الخطوات: إنستجرام ← الإعدادات ← نوع الحساب وأدواته ← التبديل لحساب احترافي ← اختار Business، وبعدها الإعدادات ← الحساب ← ربط بصفحة فيسبوك ← اختار صفحة خلف، وارجع اضغط ربط تاني.",
         sharedPageNotice: "الصفحة اتربطت. خلي بالك: الصفحة دي مربوطة كمان بحساب تاني في عقاري — الاتنين هيشوفوا نفس البوستات والتعليقات، وأي مسح أو تعديل على فيسبوك هيظهر عند الاتنين.",
-        removedFromFacebook: "اتشال من فيسبوك",
-        instagramNeedsProfessional: "محتاج حساب إنستجرام Business أو Creator. التحويل مجاني من إعدادات إنستجرام (Account type)، وبعدها اربط الحساب بصفحة فيسبوك وارجع اضغط ربط.",
         disconnectFailed: "مقدرناش نفصل الحساب. جرب تاني.",
-        noPageNotice: "الحساب اتفتح بس مفيش صفحة عليها صلاحية نشر، فمفيش حاجة اتسجلت. لازم تكون عندك صفحة فيسبوك (مش بروفايل) — اعملها من facebook.com/pages/create وبعدين ارجع واضغط ربط تاني.",
+        noPageNotice: "الحساب اتفتح بس مفيش صفحة وصلت للتطبيق. اتأكد إنك علّمت على صفحتك في شاشة ميتا (ميتا بتسأل أي صفحات توافق عليها)، وإن حسابك له دور Admin على الصفحة جوه Business Portfolio. وبعدها اضغط ربط تاني.",
         failedNotice: "الربط مكتملش. جرب تاني.",
         continue: "متابعة",
         cancel: "إلغاء",
@@ -566,97 +572,51 @@ const accountLinksCopy = {
         subtitle: "Link your social pages so you can publish ads straight from AQARY.",
         connected: "Connected",
         notConnected: "Not connected",
-        demoBadge: "Demo",
-        demoHandle: "Demo account — not really connected",
         hint: "Link your page to publish from here",
         connect: "Connect",
         soon: "Coming soon",
         soonHint: "Not available yet — coming later",
         disconnect: "Disconnect",
-        addAnother: "Connect another account",
+        singlePageNote: "One page connected",
         accountsConnected: (count) => (count === 1 ? "1 account connected" : `${count} accounts connected`),
-        note: "This is a preview of the interface. Real linking arrives with the backend and the platform permissions.",
-        dialogTitle: (name) => `Connect your ${name} account`,
-        dialogAddTitle: (name) => `Connect another ${name} account`,
+        facebookDialogTitle: "Connect your Facebook Page",
+        instagramDialogTitle: "Connect your Instagram account",
         dialogState: "Ready to connect",
-        dialogBody: (name) => `We will open the ${name} sign-in page so you can approve linking your page to AQARY.`,
-        dialogMulti: "You can connect more than one account per platform, and publish to each one on its own.",
+        dialogBody: "We will open the Meta sign-in page so you can approve linking your page to AQARY. One page only.",
+        dialogMulti: "One page per account. To use a different page, disconnect the current one and connect it instead.",
         dialogSteps: [
-            "Pick the page or account you want to link",
-            "Approve the publishing permission",
+            "Press continue and approve the permissions in the Meta screen",
+            "If Meta lists your pages, pick one page only",
             "Come back here and publish from it",
+        ],
+        instagramDialogBody: "We will open the Meta sign-in page so you can approve linking your Instagram account to AQARY. The account has to be Business or Creator and linked to a Facebook Page.",
+        instagramDialogMulti: "One Instagram account per Facebook Page. Whichever account you pick in the Meta screen is the one that gets linked.",
+        instagramSteps: [
+            "Press continue and approve the Instagram permissions in the Meta screen",
+            "Pick the account (and the portfolio if Meta asks for it)",
+            "Come back here and see the Instagram account connected by name",
         ],
         dialogWorking: "Opening the Meta sign-in page...",
         retry: "Try again",
-        instagramNote: "Instagram only accepts Business or Creator accounts. Switching is free and takes two minutes in Instagram settings: Account type → Switch to professional account. The account also has to be linked to a Facebook Page. Facebook itself does not need this.",
+        instagramOnPage: "This Instagram account comes from the linked Facebook Page.",
+        instagramNote: "Instagram only accepts Business or Creator accounts. Switching is free in Instagram settings: Account type → Switch to professional account, and the account has to be linked to a Facebook Page.",
+        instagramHint: "A professional account linked to your Facebook Page",
         facebookNeedsPage: "Facebook publishes to a Page, not a personal profile — even one in professional mode. Create a Page and connect it.",
         connectError: "Could not start the connection. Make sure the meta-oauth function is deployed to the project, then try again.",
         linkedNotice: "The page is linked on the server.",
+        linkErrorTitle: "The connection did not finish",
+        noPageTitle: "No Page reached the app",
+        createPage: "Create a Page",
         linkedFacebookOnly: "The Page is linked. Instagram is not connected because it must be a Business account. Steps: Instagram → Settings → Account type and tools → Switch to professional account → Business, then Settings → Account → Connect a Facebook Page → pick your Page, then press connect again here.",
         sharedPageNotice: "The Page is linked. Note: this Page is also linked to another AQARY account — both see the same posts and comments, and any delete or edit on Facebook shows in both.",
-        removedFromFacebook: "Removed on Facebook",
-        instagramNeedsProfessional: "Instagram needs a Business or Creator account. Switching is free and takes two minutes in Instagram settings (Account type); then link the account to a Facebook Page and press connect again.",
         disconnectFailed: "Could not disconnect the account. Try again.",
-        noPageNotice: "The account opened, but no Page with publishing permission was found, so nothing was saved. You need a Facebook Page (not a personal profile) — create one at facebook.com/pages/create, then come back and connect again.",
+        noPageNotice: "The account opened but no Page reached the app. Make sure you ticked your Page in the Meta screen (Meta asks which Pages you approve), and that your account has an Admin role on the Page inside the Business Portfolio. Then press connect again.",
         failedNotice: "The connection did not finish. Try again.",
         continue: "Continue",
         cancel: "Cancel",
         done: "Got it",
     },
 };
-
-// Demo data on purpose: two Facebook accounts and one Instagram account start "connected",
-// so both the multi-account tile and the single-account tile are visible.
-// Nothing here touches a real social account; the backend will own this later.
-const DEFAULT_LINKED_ACCOUNTS = {
-    facebook: [
-        { id: "facebook-demo-1", ar: "صفحة عقارات تجريبية 1", en: "Demo real estate page 1", handle: "facebook.com/demo-realestate-1" },
-        { id: "facebook-demo-2", ar: "صفحة عقارات تجريبية 2", en: "Demo real estate page 2", handle: "facebook.com/demo-realestate-2" },
-    ],
-    instagram: [
-        { id: "instagram-demo-1", ar: "@broker.realestate", en: "@broker.realestate", handle: "instagram.com/broker.realestate" },
-    ],
-    tiktok: [],
-    x: [],
-};
-
-// A platform can hold several accounts, so every platform maps to a list.
-// Older saved state kept one true/false per platform; true becomes one demo account.
-function normalizeLinkedAccounts(platformId, value) {
-    if (Array.isArray(value)) {
-        return value
-            .filter((account) => account && typeof account === "object" && account.id)
-            .map((account) => ({
-                id: String(account.id),
-                ar: String(account.ar || account.en || account.name || ""),
-                en: String(account.en || account.ar || account.name || ""),
-                handle: String(account.handle || ""),
-            }));
-    }
-    if (value === true) {
-        return (DEFAULT_LINKED_ACCOUNTS[platformId] || []).slice(0, 1).map((account) => ({ ...account }));
-    }
-    return [];
-}
-
-function loadLinkedAccounts() {
-    try {
-        const saved = JSON.parse(localStorage.getItem(LINKED_ACCOUNTS_KEY) || "null");
-        if (saved && typeof saved === "object") {
-            const restored = {};
-            MARKETING_PLATFORMS.forEach((platform) => {
-                restored[platform.id] = normalizeLinkedAccounts(platform.id, saved[platform.id]);
-            });
-            return restored;
-        }
-    } catch (error) {
-        console.error("Could not read linked accounts:", error);
-    }
-    return MARKETING_PLATFORMS.reduce((next, platform) => {
-        next[platform.id] = (DEFAULT_LINKED_ACCOUNTS[platform.id] || []).map((account) => ({ ...account }));
-        return next;
-    }, {});
-}
 
 // نتيجة ربط ميتا لما ترجّعنا للـ app (?meta=linked). بنشيلها من العنوان
 // عشان الريفريش ما يكررهاش، وبنحتفظ بيها للشاشة اللي هتعرض الرسالة.
@@ -674,6 +634,8 @@ function readMetaLinkResult() {
 }
 
 const META_LINK_RESULT = readMetaLinkResult();
+// النجاح بيظهر كسطر تحت الفورم، والأخطاء (link_error / no_page) بتظهر مودال
+const META_SUCCESS_RESULTS = ["linked", "linked_shared", "linked_no_instagram"];
 
 function metaResultNotice(result, copy) {
     if (!result) return "";
@@ -685,14 +647,17 @@ function metaResultNotice(result, copy) {
 }
 
 // بيطلب لينك تسجيل الدخول من دالة meta-oauth ويرجّع إما لينك أو سبب الفشل
-async function startMetaConnect() {
+async function startMetaConnect(platform = "facebook") {
     if (!SUPABASE_READY || !supabase) return { ok: false, reason: "not_ready" };
 
     try {
         const { data: sessionData } = await supabase.auth.getSession();
         if (!sessionData || !sessionData.session) return { ok: false, reason: "no_session" };
 
-        const { data, error } = await supabase.functions.invoke("meta-oauth", { body: {} });
+        // كل منصة ليها تكوين ميتا بتاعها، فبنبعت المنصة للدالة وهي تختار الـ config_id
+        const { data, error } = await supabase.functions.invoke("meta-oauth", {
+            body: { platform: platform === "instagram" ? "instagram" : "facebook" },
+        });
         if (error) {
             console.error("Could not start the Meta connection:", error);
             return { ok: false, reason: "invoke_failed" };
@@ -716,14 +681,16 @@ function accountInitial(account, lang) {
     return Array.from(firstWord)[0].toUpperCase();
 }
 
-function AccountLinkDialog({ platform, label, copy, mode = "connect", onClose }) {
+function AccountLinkDialog({ platform, copy, onClose }) {
     const [stage, setStage] = useState("intro");
     const [failure, setFailure] = useState("");
+
+    const isInstagramDialog = platform === "instagram";
 
     const handleContinue = async () => {
         setFailure("");
         setStage("working");
-        const result = await startMetaConnect();
+        const result = await startMetaConnect(platform);
         if (!result.ok) {
             setFailure(copy.connectError);
             setStage("error");
@@ -752,24 +719,19 @@ function AccountLinkDialog({ platform, label, copy, mode = "connect", onClose })
                 <div className="account-link-dialog-head">
                     <span className={`marketing-platform-mark ${platform}`}><PlatformLogo platform={platform} size={22} /></span>
                     <div>
-                        <h2 id="account-link-dialog-title">{mode === "add" ? copy.dialogAddTitle(label) : copy.dialogTitle(label)}</h2>
+                        <h2 id="account-link-dialog-title">{isInstagramDialog ? copy.instagramDialogTitle : copy.facebookDialogTitle}</h2>
                         <small>{copy.dialogState}</small>
                     </div>
                 </div>
 
                 {stage === "intro" ? (
                     <>
-                        <p className="account-link-dialog-body">{copy.dialogBody(label)}</p>
-                        {platform === "instagram" && (
-                            <p className="account-link-dialog-multi">{copy.instagramNote}</p>
-                        )}
-                        {platform === "facebook" && (
-                            <p className="account-link-dialog-multi">{copy.facebookNeedsPage}</p>
-                        )}
+                        <p className="account-link-dialog-body">{isInstagramDialog ? copy.instagramDialogBody : copy.dialogBody}</p>
+                        <p className="account-link-dialog-multi">{isInstagramDialog ? copy.instagramNote : copy.facebookNeedsPage}</p>
                         <ol className="account-link-dialog-steps">
-                            {copy.dialogSteps.map((item) => <li key={item}>{item}</li>)}
+                            {(isInstagramDialog ? copy.instagramSteps : copy.dialogSteps).map((item) => <li key={item}>{item}</li>)}
                         </ol>
-                        <p className="account-link-dialog-multi">{copy.dialogMulti}</p>
+                        <p className="account-link-dialog-multi">{isInstagramDialog ? copy.instagramDialogMulti : copy.dialogMulti}</p>
                     </>
                 ) : stage === "working" ? (
                     <p className="account-link-dialog-body">{copy.dialogWorking}</p>
@@ -977,7 +939,6 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
     const links = accountLinksCopy[lang] || accountLinksCopy.ar;
     const [notice, setNotice] = useState("");
     const [error, setError] = useState("");
-    const [linkedAccounts, setLinkedAccounts] = useState(loadLinkedAccounts);
     const [linkDialog, setLinkDialog] = useState(null);
     const [passwordDialog, setPasswordDialog] = useState(false);
     const avatarInputRef = useRef(null);
@@ -1044,8 +1005,7 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
         }
         closeAvatarCrop();
     };
-    // الحسابات الحقيقية من linked_accounts. أول ما يبقى فيه صف حقيقي،
-    // الحسابات التجريبية بتختفي من الشاشة.
+    // الحسابات الحقيقية من linked_accounts بس — مفيش أي حالة تجريبية
     const [realAccounts, setRealAccounts] = useState(() => (!SUPABASE_READY || !supabase ? [] : null));
     const [accountsRefresh, setAccountsRefresh] = useState(0);
 
@@ -1089,31 +1049,31 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
             return acc;
         }, {});
 
-        realAccounts.forEach((row) => {
-            const platform = next[row.platform] ? row.platform : "facebook";
-            const label = row.name || row.handle || row.external_id;
+        // صفحة واحدة بس: أول صف فيسبوك هو صفحة النشر، وأي صف تاني بيتجاهل
+        const pageRow = realAccounts.find((row) => row.platform === "facebook") || null;
 
-            next[platform].push({
-                id: row.id,
+        if (pageRow) {
+            const label = pageRow.name || pageRow.handle || pageRow.external_id;
+
+            next.facebook.push({
+                id: pageRow.id,
                 ar: label,
                 en: label,
-                handle: row.handle || row.external_id,
-                real: true,
+                handle: pageRow.handle || pageRow.external_id,
             });
 
             // حساب إنستجرام بييجي مربوط بالصفحة، فبيتعرض في تاب إنستجرام لوحده
-            if (row.instagram_business_account_id) {
-                const instagramName = row.instagram_username || row.name || "Instagram";
+            if (pageRow.instagram_business_account_id) {
+                const instagramName = pageRow.instagram_username || pageRow.name || "Instagram";
                 next.instagram.push({
-                    id: `ig-${row.id}`,
+                    id: `ig-${pageRow.id}`,
                     ar: instagramName,
                     en: instagramName,
-                    handle: row.instagram_username ? `@${row.instagram_username}` : row.instagram_business_account_id,
-                    real: true,
-                    instagramOf: row.id,
+                    handle: pageRow.instagram_username ? `@${pageRow.instagram_username}` : pageRow.instagram_business_account_id,
+                    instagramOf: pageRow.id,
                 });
             }
-        });
+        }
 
         return next;
     }, [realAccounts]);
@@ -1125,31 +1085,37 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
         && realTiles.facebook.length > 0
         && realTiles.instagram.length === 0;
 
+    // الأخطاء بتظهر مودال؛ السطر تحت الفورم للنجاح بس
+    const [metaErrorOpen, setMetaErrorOpen] = useState(() => Boolean(META_LINK_RESULT) && !META_SUCCESS_RESULTS.includes(META_LINK_RESULT));
+
+    useEffect(() => {
+        if (!metaErrorOpen) return undefined;
+        const onKeyDown = (event) => {
+            if (event.key === "Escape") setMetaErrorOpen(false);
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [metaErrorOpen]);
+
+    const metaErrorText = useMemo(
+        () => (metaResult && !META_SUCCESS_RESULTS.includes(metaResult) ? metaResultNotice(metaResult, links) : ""),
+        [metaResult, links],
+    );
+
     const metaNotice = useMemo(() => {
-        if (!metaResult) return "";
+        if (!metaResult || !META_SUCCESS_RESULTS.includes(metaResult)) return "";
         if (metaResult === "linked" && instagramBlocked) return links.linkedFacebookOnly;
         return metaResultNotice(metaResult, links);
     }, [metaResult, instagramBlocked, links]);
 
-    // البيانات التجريبية بتظهر بس لما المشروع مش متوصل بـ Supabase،
-    // يعني في وضع العرض المحلي. أي حالة تانية الشاشة بتعرض الحقيقة.
+    // الحالة من linked_accounts بس: مفيش أي مصدر تاني للحسابات المربوطة
     const tiles = useMemo(() => {
-        if (!SUPABASE_READY) return linkedAccounts;
         if (realTiles) return realTiles;
         return MARKETING_PLATFORMS.reduce((acc, platform) => {
             acc[platform.id] = [];
             return acc;
         }, {});
-    }, [realTiles, linkedAccounts]);
-
-    // Browser-only demo state until the backend owns the real connections.
-    useEffect(() => {
-        try {
-            localStorage.setItem(LINKED_ACCOUNTS_KEY, JSON.stringify(linkedAccounts));
-        } catch (storageError) {
-            console.error("Could not save linked accounts:", storageError);
-        }
-    }, [linkedAccounts]);
+    }, [realTiles]);
 
     const platformLabel = (platformId) => {
         const platform = MARKETING_PLATFORMS.find((item) => item.id === platformId);
@@ -1160,15 +1126,7 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
     const disconnectAccount = async (platformId, accountId) => {
         const entry = (tiles[platformId] || []).find((account) => account.id === accountId);
 
-        // حساب تجريبي (مفيش صف على السيرفر): بيتشال من المتصفح بس
-        if (!entry || !entry.real) {
-            setLinkedAccounts((current) => ({
-                ...current,
-                [platformId]: (current[platformId] || []).filter((account) => account.id !== accountId),
-            }));
-            setNotice("");
-            return;
-        }
+        if (!entry) return;
 
         if (!SUPABASE_READY || !supabase) {
             setError(links.disconnectFailed);
@@ -1355,6 +1313,8 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
                             const isLinked = accounts.length > 0;
                             // تيك توك وإكس بيظهروا هنا بس، مقفولين، عشان يبان إنهم جايين
                             const notReady = platform.id === "tiktok" || platform.id === "x";
+                            // إنستجرام ملوش ربط لوحده: حالته بتيجي من صفحة فيسبوك المربوطة
+                            const isInstagram = platform.id === "instagram";
                             return (
                                 <article className={`account-link-tile ${isLinked ? "is-linked" : ""} ${notReady ? "is-not-ready" : ""}`} key={platform.id}>
                                     <div className="account-link-tile-head">
@@ -1365,7 +1325,7 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
                                                 ? links.soonHint
                                                 : isLinked
                                                     ? links.accountsConnected(accounts.length)
-                                                    : links.hint}</small>
+                                                    : (isInstagram ? links.instagramHint : links.hint)}</small>
                                         </div>
                                         {notReady
                                             ? <span className="account-link-status is-soon">{links.soon}</span>
@@ -1380,9 +1340,8 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
                                                     <div className="account-link-account-copy">
                                                         <strong>
                                                             <span className="account-link-account-name">{lang === "ar" ? account.ar : account.en}</span>
-                                                            {!account.real && <em className="account-link-demo">{links.demoBadge}</em>}
                                                         </strong>
-                                                        <small>{account.handle || links.demoHandle}</small>
+                                                        <small dir="auto">{account.handle}</small>
                                                     </div>
                                                     <button
                                                         type="button"
@@ -1399,19 +1358,15 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
                                     <div className="account-link-tile-foot">
                                         {notReady ? (
                                             <button type="button" className="account-link-action is-soon" disabled>{links.soon}</button>
+                                        ) : isInstagram && isLinked ? (
+                                            <span className="account-link-single">{links.instagramOnPage}</span>
                                         ) : isLinked ? (
-                                            <button
-                                                type="button"
-                                                className="account-link-action account-link-add"
-                                                onClick={() => setLinkDialog({ platformId: platform.id, mode: "add" })}
-                                            >
-                                                <Icon name="plus" size={15} /> {links.addAnother}
-                                            </button>
+                                            <span className="account-link-single">{links.singlePageNote}</span>
                                         ) : (
                                             <button
                                                 type="button"
                                                 className="account-link-action is-connect"
-                                                onClick={() => setLinkDialog({ platformId: platform.id, mode: "connect" })}
+                                                onClick={() => setLinkDialog({ platformId: platform.id })}
                                             >
                                                 {links.connect}
                                             </button>
@@ -1429,11 +1384,6 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
                     <span className="account-notice">
                         <Icon name={metaNotice && metaNotice === links.linkedFacebookOnly ? "info" : "check"} size={16} />
                         {notice || metaNotice}
-                        {metaResult === "no_page" && (
-                            <a className="account-notice-action" href="https://www.facebook.com/pages/create" target="_blank" rel="noreferrer">
-                                {lang === "ar" ? "اعمل صفحة" : "Create a Page"}
-                            </a>
-                        )}
                     </span>
                 )}
                 <button type="button" className="account-cancel" onClick={handleCancel}>{c.cancel}</button>
@@ -1466,12 +1416,44 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
                 />
             )}
 
+            {metaErrorOpen && (
+                <div className="account-link-scrim" role="presentation" onClick={() => setMetaErrorOpen(false)}>
+                    <div
+                        className="account-link-dialog account-error-dialog"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="account-error-title"
+                        onClick={(event) => event.stopPropagation()}
+                    >
+                        <div className="account-link-dialog-head">
+                            <span className="account-error-mark"><Icon name="info" size={20} /></span>
+                            <div>
+                                <h2 id="account-error-title">{metaResult === "no_page" ? links.noPageTitle : links.linkErrorTitle}</h2>
+                            </div>
+                        </div>
+                        <p className="account-link-dialog-body">{metaErrorText}</p>
+                        <div className="account-link-dialog-actions">
+                            {metaResult === "no_page" && (
+                                <button
+                                    type="button"
+                                    className="account-link-dialog-primary"
+                                    onClick={() => window.open("https://www.facebook.com/pages/create", "_blank", "noopener,noreferrer")}
+                                >
+                                    {links.createPage}
+                                </button>
+                            )}
+                            <button type="button" className="account-link-dialog-ghost" onClick={() => setMetaErrorOpen(false)}>
+                                {links.cancel}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {linkDialog && (
                 <AccountLinkDialog
                     platform={linkDialog.platformId}
-                    label={platformLabel(linkDialog.platformId)}
                     copy={links}
-                    mode={linkDialog.mode}
                     onClose={() => setLinkDialog(null)}
                 />
             )}
@@ -4096,7 +4078,8 @@ function AllClientRow({ row, index, isArabic, onOpenClient = null }) {
     );
 }
 
-function ClientsCard({ lang, rows = null, sourcesByClient = null, onOpenClient = null, onOpenAll = null, cardRef = null }) {    const isArabic = lang === "ar";
+function ClientsCard({ lang, rows = null, sourcesByClient = null, onOpenClient = null, onOpenAll = null, cardRef = null }) {
+    const isArabic = lang === "ar";
     const [expanded, setExpanded] = useState(false);
     const allRows = rows || [];
     const shown = allRows.slice(0, expanded ? 6 : 3);
@@ -5149,13 +5132,14 @@ const readMarketingDraft = () => {
     }
 };
 
-function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCampaign, onDeleteCampaign, onGoToProperties, facebookPage = null, instagramAccount = null, onPublishPost = null, onUpdatePost = null, onDeletePost = null, openSection = "", onSectionConsumed = null, ownerId = "", onGoToAccount = null }) {
+function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCampaign, onDeleteCampaign, onGoToProperties, facebookPage = null, instagramAccount = null, accountsLoaded = false, onPublishPost = null, onUpdatePost = null, onDeletePost = null, openSection = "", onSectionConsumed = null, ownerId = "", onGoToAccount = null }) {
     const ar = lang === "ar";
     const [draftSnapshot] = useState(() => readMarketingDraft());
     const [selectedPropertyId, setSelectedPropertyId] = useState(() => String(draftSnapshot.propertyId || properties[0]?.id || ""));
     // v1 بوست عضوي بس: الإعلان الممول مكانه ظاهر ومقفول بـ«قريبًا»
     const [postType] = useState("organic");
-    const [platforms, setPlatforms] = useState(() => Array.isArray(draftSnapshot.platforms) ? draftSnapshot.platforms : ["facebook", "instagram"]);
+    // مفيش اختيار افتراضي: المنصات بتتحدد من الربط الحقيقي بعد ما بيانات الحسابات توصل
+    const [platforms, setPlatforms] = useState(() => Array.isArray(draftSnapshot.platforms) ? draftSnapshot.platforms : []);
     const [caption, setCaption] = useState(() => typeof draftSnapshot.caption === "string" ? draftSnapshot.caption : createSuggestedAdCopy(properties[0] || null, lang === "ar"));
     const [approved, setApproved] = useState(() => Boolean(draftSnapshot.approved));
     const [generated, setGenerated] = useState(() => typeof draftSnapshot.generated === "boolean" ? draftSnapshot.generated : Boolean(properties[0]));
@@ -5213,7 +5197,7 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
     }, [selectedPropertyId, platforms, caption, approved, generated, mobileTab, editingCampaignId, publishMode, scheduleAt]);
 
     useEffect(() => {
-        try { localStorage.setItem("aqarly_marketing_selected_pages", JSON.stringify(selectedPages)); } catch (error) { console.error("Could not save selected demo pages:", error); }
+        try { localStorage.setItem("aqarly_marketing_selected_pages", JSON.stringify(selectedPages)); } catch (error) { console.error("Could not save the selected pages:", error); }
     }, [selectedPages]);
 
     const selectedProperty = properties.find((property) => String(property.id) === selectedPropertyId) || properties[0] || null;
@@ -5277,10 +5261,8 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         subtitle: "جهّز محتوى الإعلان، راجعه، وحدد طريقة النشر على صفحاتك المرتبطة.",
         create: "إنشاء إعلان جديد", property: "العقار المراد تسويقه", choose: "اختر عقارًا من عقاراتك",
         platforms: "منصات النشر", facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", x: "X (تويتر)",
-        accountNote: "ربط الصفحات والنشر الفعلي سيتم تفعيله عبر الـBackend وصلاحيات المنصات.",
         type: "نوع النشر", organic: "بوست عادي", sponsored: "إعلان ممول",
         organicHint: "نشر مجاني على الصفحة المرتبطة", sponsoredHint: "حملة مدفوعة بميزانية ومدة تحددهما",
-        budget: "الميزانية اليومية (جنيه)", duration: "مدة الحملة (أيام)",
         sponsoredSoon: "الإعلان الممول جاي بعد كده: محتاج حساب إعلانات وطريقة دفع على ميتا، ومراجعة لكل إعلان.",
         copy: "نص الإعلان", generate: "تجهيز مسودة الإعلان", regenerate: "إعادة تجهيز المسودة",
         copyHint: "تقدر تعدّل النص قبل اعتماده.", autoGenerated: "دي مسودة أولية مبنية على بيانات العقار كنموذج واجهة؛ خدمة توليد المحتوى بالذكاء الاصطناعي هتتربط بالباك إند.", approval: "راجعت المحتوى وأوافق على تجهيزه للنشر.",
@@ -5289,18 +5271,17 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         addProperty: "إضافة عقار", preview: "معاينة الإعلان", previewTag: "معاينة فقط — لم يتم النشر",
         campaigns: "الإعلانات المجهزة", campaignsSub: "مسوداتك المعتمدة والجاهزة للربط والنشر.",
         noCampaigns: "لسه مفيش إعلانات مجهزة. ابدأ بإنشاء أول إعلان لعقار عندك.",
-        ready: "جاهز للنشر بعد ربط الحساب", organicLabel: "بوست عادي", sponsoredLabel: "ممـول",
+        organicLabel: "بوست عادي", sponsoredLabel: "ممـول",
         monitoring: "بعد النشر الفعلي، AQARY هتبدأ تتابع التعليقات والتفاعلات تلقائيًا في الخلفية.",
         saved: "تم حفظ الإعلان كمسودة جاهزة. النشر الفعلي يبدأ بعد ربط الحسابات والـBackend.",
         generated: "تم تجهيز نص مقترح قابل للتعديل. هذا نموذج واجهة لحين ربط خدمة الذكاء الاصطناعي.",
         noText: "اكتب نص الإعلان أو جهّز مسودة تلقائية أولًا.",
-        propertyLabel: "العقار", date: "تاريخ التجهيز", connect: "حالة الحسابات",
+        date: "تاريخ التجهيز",
         selectPlatform: "حدد المنصات التي تريد النشر عليها",
         mobileSetup: "الإعداد",
         mobilePreview: "المعاينة",
         mobileAutomation: "الأتمتة",
         mobileCampaigns: "إعلاناتي",
-        accountsTitle: "حسابات النشر والصفحات",
         accountsHint: "دي الحسابات المربوطة فعلاً بحسابك. الربط والفصل بيتموا من صفحة الحساب.",
         manageAccounts: "إدارة الحسابات والصفحات",
         notConnected: "غير مربوط",
@@ -5324,6 +5305,9 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         savingEdit: "بنحفظ التعديل على فيسبوك...",
         editFailed: "مش قادرين نعدّل البوست على فيسبوك. جرّب تاني.",
         platformLocked: "اربط الحساب الأول عشان تقدر تنشر عليه.",
+        platformLockedNotice: "لسه مفيش حساب مربوط على المنصة دي. اربطه الأول من صفحة الحساب.",
+        instagramNeedsPage: "الصفحة المربوطة مفيش عليها حساب إنستجرام مهني. اضغط «ربط» على كارت إنستجرام في صفحة الحساب، أو حوّل حسابك لـ Business واربِطه بالصفحة الأول.",
+        instagramNeedsFacebook: "اربط صفحة فيسبوك الأول من صفحة الحساب، وبعدها اربط حساب إنستجرام المهني عليها.",
         platformNameFacebook: "فيسبوك",
         platformNameInstagram: "إنستجرام",
         statusLive: "تم النشر",
@@ -5348,16 +5332,14 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         monitoringWaiting: "مراقبة التفاعلات ستبدأ بعد تأكيد النشر الفعلي.",
         monitoringActive: "مراقبة التفاعلات نشطة لهذا المنشور.",
         monitoringFailed: "لم يبدأ رصد التفاعلات لأن النشر لم يكتمل.",
-        connectSummary: "حسابات في وضع المعاينة",
         editCampaign: "تعديل الإعلان", deleteCampaign: "حذف الإعلان",
         confirmDelete: "متأكد إنك عايز تحذف الإعلان ده؟", confirmDeleteAction: "تأكيد الحذف", cancelDelete: "إلغاء",
         updateCampaign: "حفظ التعديلات", editingCampaign: "تعديل إعلان موجود", cancelEdit: "إلغاء التعديل",
-        propertyAds: "إعلانات العقار", adsCount: "إعلان",
+        adsCount: "إعلان",
         editSaved: "تم حفظ تعديلات الإعلان بنجاح.", deleted: "تم حذف الإعلان من قائمتك.",
         deletedWithPost: "تم حذف الإعلان من قائمتك، والبوست اتشال من فيسبوك.",
         deletedWithInstagram: "تم حذف الإعلان من قائمتك، والبوست اتشال من إنستجرام.",
         deletedWithBoth: "تم حذف الإعلان من قائمتك، والبوست اتشال من فيسبوك وإنستجرام.",
-        deletingPost: "بنحذف البوست من فيسبوك...",
         deletingNow: "بنحذف...",
         deletingFrom: (list) => `بنحذف من ${list}...`,
         deletePostFailed: "مش قادرين نحذف البوست من فيسبوك. الإعلان لسه في قائمتك.",
@@ -5367,10 +5349,8 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         subtitle: "Prepare the ad content, review it and choose where it should be published.",
         create: "Create a new ad", property: "Property to promote", choose: "Choose one of your properties",
         platforms: "Publishing platforms", facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", x: "X (Twitter)",
-        accountNote: "Page connection and actual publishing will be enabled through the backend and platform permissions.",
         type: "Publishing type", organic: "Organic post", sponsored: "Sponsored ad",
         organicHint: "A regular post on your connected page", sponsoredHint: "A paid campaign with a budget and duration",
-        budget: "Daily budget (EGP)", duration: "Campaign duration (days)",
         sponsoredSoon: "Sponsored ads come later: they need an ad account and a payment method on Meta, plus a review for every ad.",
         copy: "Ad copy", generate: "Prepare ad draft", regenerate: "Regenerate draft",
         copyHint: "You can edit the copy before approving it.", autoGenerated: "This is a frontend draft based on property details. The actual AI content-generation service will be connected through the backend.", approval: "I reviewed the content and approve preparing it for publishing.",
@@ -5379,27 +5359,20 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         addProperty: "Add property", preview: "Ad preview", previewTag: "Preview only — not published",
         campaigns: "Prepared ads", campaignsSub: "Approved drafts waiting for platform connection and publishing.",
         noCampaigns: "No ads prepared yet. Create the first ad for one of your properties.",
-        ready: "Ready after account connection", organicLabel: "Organic post", sponsoredLabel: "Sponsored",
+        organicLabel: "Organic post", sponsoredLabel: "Sponsored",
         monitoring: "After actual publishing, AQARY will monitor comments and interactions automatically in the background.",
         saved: "The ad was saved as a ready draft. Actual publishing starts after account and backend connection.",
         generated: "An editable suggested caption was prepared. This is a frontend preview until the AI service is connected.",
         noText: "Write the ad copy or prepare a draft first.",
-        propertyLabel: "Property", date: "Prepared on", connect: "Account status",
+        date: "Prepared on",
         selectPlatform: "Choose where you want to publish",
         mobileSetup: "Setup",
         mobilePreview: "Preview",
         mobileAutomation: "Automation",
         mobileCampaigns: "My ads",
-        accountsTitle: "Publishing accounts & pages",
         accountsHint: "These are the accounts actually linked to your account. Linking and unlinking happen on the account page.",
         manageAccounts: "Manage accounts & pages",
-        demoConnected: "Connection preview enabled",
         notConnected: "Not connected",
-        tryConnection: "Preview connection flow",
-        resetConnection: "Reset preview",
-        choosePage: "Publishing page",
-        selectPage: "Choose a demo page",
-        demoOnly: "Demo interface data only — no real social account is connected.",
         timing: "Publishing time",
         publishNow: "After approval & account connection",
         schedule: "Schedule publishing",
@@ -5420,6 +5393,9 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         savingEdit: "Saving the change to Facebook...",
         editFailed: "We could not update the Facebook post. Try again.",
         platformLocked: "Connect the account first to publish here.",
+        platformLockedNotice: "No account is linked on this platform yet. Link it from your account page first.",
+        instagramNeedsPage: "The linked Page has no professional Instagram account. Press Connect on the Instagram card in the account page, or switch your account to Business and link it to the Page first.",
+        instagramNeedsFacebook: "Connect a Facebook Page first from the account page, then connect the professional Instagram account on it.",
         platformNameFacebook: "Facebook",
         platformNameInstagram: "Instagram",
         statusLive: "Published",
@@ -5444,16 +5420,14 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         monitoringWaiting: "Interaction monitoring starts after publishing is confirmed.",
         monitoringActive: "Interaction monitoring is active for this post.",
         monitoringFailed: "Monitoring has not started because publishing did not complete.",
-        connectSummary: "accounts in preview mode",
         editCampaign: "Edit ad", deleteCampaign: "Delete ad",
         confirmDelete: "Are you sure you want to delete this ad?", confirmDeleteAction: "Confirm delete", cancelDelete: "Cancel",
         updateCampaign: "Save changes", editingCampaign: "Edit existing ad", cancelEdit: "Cancel editing",
-        propertyAds: "Property ads", adsCount: "ads",
+        adsCount: "ads",
         editSaved: "Ad changes saved successfully.", deleted: "The ad was removed from your list.",
         deletedWithPost: "The ad was removed, and the post was deleted from Facebook.",
         deletedWithInstagram: "The ad was removed, and the post was deleted from Instagram.",
         deletedWithBoth: "The ad was removed, and the post was deleted from Facebook and Instagram.",
-        deletingPost: "Deleting the post from Facebook...",
         deletingNow: "Deleting...",
         deletingFrom: (list) => `Deleting from ${list}...`,
         deletePostFailed: "We could not delete the Facebook post. The ad is still in your list.",
@@ -5482,6 +5456,20 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
 
     // المنصة تتفتح بس لو حسابها مربوط فعلاً (فيسبوك: الصفحة، إنستجرام: حساب البيزنس المربوط بالصفحة)
     const connectedPlatforms = { facebook: Boolean(facebookPage), instagram: Boolean(instagramAccount) };
+
+    // اختيار المنصات بيتبع الربط: المنصة غير المربوطة مابتتحددش، وأول ما بيانات
+    // الحسابات توصل بنختار المربوط تلقائيًا (مرة واحدة بس، عشان مايرجعش يتحدد
+    // لو المستخدم شال العلامة بنفسه).
+    const platformsInitRef = useRef(false);
+    useEffect(() => {
+        if (platformsInitRef.current || !accountsLoaded) return;
+        platformsInitRef.current = true;
+        const connected = { facebook: Boolean(facebookPage), instagram: Boolean(instagramAccount) };
+        setPlatforms((current) => {
+            const linked = current.filter((id) => connected[id]);
+            return linked.length > 0 ? linked : AD_PLATFORMS.map((platform) => platform.id).filter((id) => connected[id]);
+        });
+    }, [accountsLoaded, facebookPage, instagramAccount]);
 
     // المنصات الفعلية: المختارة واللي حسابها مربوط بس
     const activePlatforms = platforms.filter((id) => connectedPlatforms[id]);
@@ -5543,8 +5531,17 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
 
     const platformNameText = (platform) => platform === "instagram" ? text.platformNameInstagram : text.platformNameFacebook;
 
+    // كل منصة مقفولة ليها سببها: إنستجرام ملوش ربط لوحده، بييجي من صفحة فيسبوك
+    const lockedNoticeFor = (platformId) => {
+        if (platformId !== "instagram") return text.platformLockedNotice;
+        return connectedPlatforms.facebook ? text.instagramNeedsPage : text.instagramNeedsFacebook;
+    };
+
     const togglePlatform = (platform) => {
-        if (!connectedPlatforms[platform]) return;
+        if (!connectedPlatforms[platform]) {
+            setNotice(lockedNoticeFor(platform));
+            return;
+        }
         setPlatforms((current) => current.includes(platform)
             ? current.filter((item) => item !== platform)
             : [...current, platform]);
@@ -5568,7 +5565,9 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         }
         setEditingCampaignId(campaign.id);
         setSelectedPropertyId(String(campaign.propertyId || properties.find((property) => property.title === campaign.propertyTitle)?.id || properties[0]?.id || ""));
-        setPlatforms(Array.isArray(campaign.platforms) && campaign.platforms.length ? [...campaign.platforms] : ["facebook"]);
+        setPlatforms(Array.isArray(campaign.platforms) && campaign.platforms.length
+            ? [...campaign.platforms]
+            : AD_PLATFORMS.map((platform) => platform.id).filter((id) => connectedPlatforms[id]));
         setCaption(campaign.caption || "");
         setGenerated(false);
         setApproved(false);
@@ -5939,13 +5938,23 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
                             <div className="marketing-platform-grid">
                                 {AD_PLATFORMS.map((platform) => {
                                     const isConnected = Boolean(connectedPlatforms[platform.id]);
-                                    const isSelected = platforms.includes(platform.id);
+                                    // الاختيار والعلامة بيتبعوا الربط مش مجرد وجود المنصة في القايمة
+                                    const isSelected = isConnected && platforms.includes(platform.id);
                                     return (
-                                        <label className={`marketing-platform-option ${isSelected ? "selected" : ""} ${isConnected ? "" : "is-not-ready"}`} key={platform.id} title={isConnected ? undefined : text.platformLocked}>
-                                            <input type="checkbox" checked={isSelected} disabled={!isConnected} onChange={() => togglePlatform(platform.id)} />
+                                        <label
+                                            className={`marketing-platform-option ${isSelected ? "selected" : ""} ${isConnected ? "" : "is-not-ready"}`}
+                                            key={platform.id}
+                                            title={isConnected ? undefined : text.platformLocked}
+                                            onClick={(event) => {
+                                                if (isConnected) return;
+                                                event.preventDefault();
+                                                setNotice(lockedNoticeFor(platform.id));
+                                            }}
+                                        >
+                                            <input type="checkbox" checked={isSelected} onChange={() => togglePlatform(platform.id)} />
                                             <span className={`marketing-platform-mark ${platform.id}`}><PlatformLogo platform={platform.id} size={20} /></span>
                                             <strong>{text[platform.id]}</strong>
-                                            <span className="marketing-platform-check">{isSelected ? "✓" : "+"}</span>
+                                            <span className="marketing-platform-check">{isSelected ? "✓" : (isConnected ? "+" : <Icon name="lock" size={12} />)}</span>
                                         </label>
                                     );
                                 })}
@@ -5986,7 +5995,7 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
                                                         if (onGoToAccount) onGoToAccount();
                                                         return;
                                                     }
-                                                    setNotice(ar ? "لسه مفيش حساب مربوط على المنصة دي. اربطه الأول من صفحة الحساب." : "No account is linked for this platform yet. Connect it first from the account page.");
+                                                    setNotice(lockedNoticeFor(platform.id));
                                                 }}
                                             >
                                                 {cardBody}
@@ -7641,11 +7650,11 @@ function buildTourSteps({ hasProperties, userName }) {
         target: ".account-links-card",
         ar: {
             title: "ربط الحسابات",
-            body: "من هنا تربط صفحاتك على فيسبوك وإنستجرام وتيك توك وإكس، عشان تنشر إعلاناتك من AQARY على طول. كل منصة تقدر تربط عليها أكتر من حساب، وكل حساب بيتفصل لوحده. الربط الفعلي هيتفعّل مع الباك إند، واللي شايفه دلوقتي معاينة للشكل.",
+            body: "من هنا تربط صفحة فيسبوك واحدة، والنشر بيتم عليها. حساب الإنستجرام بييجي معاها لو كان حساب مهني مربوط بالصفحة. تيك توك وإكس لسه مش متاحين.",
         },
         en: {
             title: "Connected accounts",
-            body: "Link your Facebook, Instagram, TikTok and X pages here so you can publish ads straight from AQARY. Each platform can hold more than one account, and each account disconnects on its own. Real linking arrives with the backend; what you see now is a preview.",
+            body: "Connect one Facebook Page here and publish to it. The Instagram account comes with it when a professional Instagram account is linked to that Page. TikTok and X are not available yet.",
         },
     });
 
@@ -9814,6 +9823,7 @@ function App() {
                             onGoToProperties={() => openProperties("list")}
                             facebookPage={facebookPage}
                             instagramAccount={instagramAccount}
+                            accountsLoaded={linkedAccountsLoaded}
                             onPublishPost={handlePublishPost}
                             onUpdatePost={handleUpdatePost}
                         />

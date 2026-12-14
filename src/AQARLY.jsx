@@ -4326,9 +4326,10 @@ function AllClientsPage({ lang, ownerId = "", pageScope = null, onBack, onOpenCl
 
         const loadPage = async () => {
             // تفاعلات الفترة: منها بنعرف مين تفاعل وامتى، ومنها شيب المنصة
+            // ملاحظة: جدول interactions مفيهوش page_name ولا account_id، فبنقرأ الأعمدة الموجودة بس
             const interactionsResult = await loadRowsInBatches((from, to) => supabase
                 .from("interactions")
-                .select("id, client_id, source, happened_at, page_name, account_id")
+                .select("id, client_id, source, happened_at")
                 .eq("owner_id", ownerId)
                 .gte("happened_at", since)
                 .order("happened_at", { ascending: false })
@@ -4350,8 +4351,8 @@ function AllClientsPage({ lang, ownerId = "", pageScope = null, onBack, onOpenCl
 
         loadPage().then((result) => {
             if (!alive) return;
-            const pageAllows = (row) => (!pageScope || !pageScope.ready ? true : (pageScope.pageLinked(row.page_name) && pageScope.accountLinked(row.account_id)));
-            const liveInteractions = result.interactions.filter(pageAllows);
+            if (result.error) console.warn("Could not load the customers page:", result.error);
+            const liveInteractions = result.interactions;
 
             const lastSeen = new Map();
             liveInteractions.forEach((row) => {
@@ -5166,7 +5167,7 @@ const readMarketingDraft = () => {
     }
 };
 
-function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCampaign, onDeleteCampaign, onGoToProperties, facebookPage = null, instagramAccount = null, onPublishPost = null, onUpdatePost = null, onDeletePost = null, openSection = "", onSectionConsumed = null }) {
+function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCampaign, onDeleteCampaign, onGoToProperties, facebookPage = null, instagramAccount = null, onPublishPost = null, onUpdatePost = null, onDeletePost = null, openSection = "", onSectionConsumed = null, ownerId = "" }) {
     const ar = lang === "ar";
     const [draftSnapshot] = useState(() => readMarketingDraft());
     const [selectedPropertyId, setSelectedPropertyId] = useState(() => String(draftSnapshot.propertyId || properties[0]?.id || ""));
@@ -5892,7 +5893,25 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
     const currentPreviewMedia = previewMediaItems[previewMediaIndex] || previewMediaItems[0] || null;
     const previewPhotoCount = previewMediaItems.filter((item) => !isVideoMedia(item)).length;
     const previewVideoCount = previewMediaItems.filter((item) => isVideoMedia(item)).length;
-    const campaignGroups = campaigns.reduce((groups, campaign) => {
+    // الإعلان المتشال بيظهر مرة واحدة بس: بنخفي اللي اتشاف في زيارة سابقة
+    const [seenRemovedIds] = useState(() => new Set(readSeenRemovedAds(ownerId)));
+    const latestCampaignsRef = useRef([]);
+    useEffect(() => {
+        latestCampaignsRef.current = campaigns;
+    }, [campaigns]);
+    // أول ما يخرج من الشاشة، بنسجّل المتشالين اللي شافهم عشان ميرجعوش تاني
+    useEffect(() => {
+        if (!ownerId) return undefined;
+        return () => {
+            const removedIds = (latestCampaignsRef.current || []).filter(isRemovedCampaign).map((campaign) => String(campaign.id));
+            if (!removedIds.length) return;
+            writeSeenRemovedAds(ownerId, [...readSeenRemovedAds(ownerId), ...removedIds]);
+        };
+    }, [ownerId]);
+
+    const listedCampaigns = campaigns.filter((campaign) => !(isRemovedCampaign(campaign) && seenRemovedIds.has(String(campaign.id))));
+
+    const campaignGroups = listedCampaigns.reduce((groups, campaign) => {
         const groupKey = String(campaign.propertyId || campaign.propertyTitle || "unassigned");
         let group = groups.find((item) => item.key === groupKey);
         if (!group) {
@@ -5938,7 +5957,7 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
                         <Icon name="target" size={16} /><span>{text.mobileAutomation}</span>
                     </button>
                     <button type="button" className={mobileTab === "campaigns" ? "active" : ""} aria-pressed={mobileTab === "campaigns"} onClick={() => setMobileTab("campaigns")}>
-                        <Icon name="send" size={16} /><span>{text.mobileCampaigns}</span><small>{campaigns.length}</small>
+                        <Icon name="send" size={16} /><span>{text.mobileCampaigns}</span><small>{listedCampaigns.length}</small>
                     </button>
                 </nav>
             </div>
@@ -6094,10 +6113,10 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
                 <section className={`panel marketing-campaigns-panel marketing-mobile-pane scroll-target ${mobileTab === "campaigns" ? "is-mobile-active" : ""}`} ref={campaignsRef} tabIndex={-1}>
                     <div className="marketing-section-heading">
                         <div><span className="panel-kicker">YOUR CAMPAIGNS</span><h2>{text.campaigns}</h2><p>{text.campaignsSub}</p></div>
-                        <span className="marketing-campaign-count">{campaigns.length}</span>
+                        <span className="marketing-campaign-count">{listedCampaigns.length}</span>
                     </div>
                     {notice && <div className="marketing-notice"><Icon name="info" size={16} /> {notice}</div>}
-                    {campaigns.length === 0 ? (
+                    {listedCampaigns.length === 0 ? (
                         <div className="marketing-campaign-empty"><Icon name="megaphone" size={24} /><p>{text.noCampaigns}</p></div>
                     ) : (
                         <div className="marketing-campaign-groups">
@@ -8093,6 +8112,41 @@ function GuidedTour({ lang, active, setActive, hasProperties, userName, onClose 
 }
 
 // ===== بوستات التسويق: تحويل بين صف Supabase وكائن الواجهة =====
+// الإعلان اللي اتشال من كل المنصات اللي كان منشور عليها: مبيظهرش في ليستة الإعلانات المجهزة
+const isRemovedCampaign = (campaign) => {
+    if (!campaign) return false;
+    const published = Boolean(campaign.postId) || Boolean(campaign.instagramMediaId);
+    if (!published) return false;
+    const facebookLive = Boolean(campaign.postId) && !campaign.facebookRemovedAt && campaign.status !== "removed";
+    const instagramLive = Boolean(campaign.instagramMediaId) && !campaign.instagramRemovedAt;
+    return !facebookLive && !instagramLive;
+};
+
+// علامة «اتشاف» للإعلانات اللي اتشالت من فيسبوك، محفوظة على المتصفح لكل حساب
+const REMOVED_ADS_SEEN_STORAGE = "aqary_removed_ads_seen";
+
+function readSeenRemovedAds(ownerId) {
+    if (!ownerId) return [];
+    try {
+        const raw = localStorage.getItem(`${REMOVED_ADS_SEEN_STORAGE}_${ownerId}`);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.map((id) => String(id)) : [];
+    } catch (error) {
+        console.error("Could not read the seen removed ads:", error);
+        return [];
+    }
+}
+
+function writeSeenRemovedAds(ownerId, ids) {
+    if (!ownerId) return;
+    try {
+        const unique = [...new Set((ids || []).map((id) => String(id)))];
+        localStorage.setItem(`${REMOVED_ADS_SEEN_STORAGE}_${ownerId}`, JSON.stringify(unique));
+    } catch (error) {
+        console.error("Could not save the seen removed ads:", error);
+    }
+}
+
 const postRowToCampaign = (row) => ({
     id: row.id,
     propertyId: row.property_id || null,
@@ -9772,6 +9826,7 @@ function App() {
                     ) : active === "marketing" ? (
                         <MarketingAds
                             lang={lang}
+                            ownerId={session && session.user ? session.user.id : ""}
                             openSection={marketingSection}
                             onSectionConsumed={() => setMarketingSection("")}
                             properties={properties}

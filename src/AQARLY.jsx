@@ -4096,8 +4096,7 @@ function AllClientRow({ row, index, isArabic, onOpenClient = null }) {
     );
 }
 
-function ClientsCard({ lang, rows = null, sourcesByClient = null, onOpenClient = null, onOpenAll = null, cardRef = null }) {
-    const isArabic = lang === "ar";
+function ClientsCard({ lang, rows = null, sourcesByClient = null, onOpenClient = null, onOpenAll = null, cardRef = null }) {    const isArabic = lang === "ar";
     const [expanded, setExpanded] = useState(false);
     const allRows = rows || [];
     const shown = allRows.slice(0, expanded ? 6 : 3);
@@ -5118,23 +5117,6 @@ const MARKETING_PLATFORMS = [
 // شاشة التسويق فيها فيسبوك وإنستجرام بس — تيك توك وإكس مالهمش وجود هنا خالص
 const AD_PLATFORMS = MARKETING_PLATFORMS.filter((platform) => platform.id === "facebook" || platform.id === "instagram");
 
-const DEMO_PLATFORM_PAGES = {
-    facebook: [
-        { value: "facebook-demo-1", label: "صفحة عقارات تجريبية 1", en: "Demo real estate page 1" },
-        { value: "facebook-demo-2", label: "صفحة عقارات تجريبية 2", en: "Demo real estate page 2" },
-    ],
-    instagram: [
-        { value: "instagram-demo-1", label: "@broker.realestate (تجريبي)", en: "@broker.realestate (demo)" },
-        { value: "instagram-demo-2", label: "@aqarly.broker (تجريبي)", en: "@aqarly.broker (demo)" },
-    ],
-    tiktok: [
-        { value: "tiktok-demo-1", label: "@broker.tiktok (تجريبي)", en: "@broker.tiktok (demo)" },
-    ],
-    x: [
-        { value: "x-demo-1", label: "@broker_realestate (تجريبي)", en: "@broker_realestate (demo)" },
-    ],
-};
-
 function PlatformLogo({ platform, size = 19 }) {
     // كل نسخة من اللوجو بتاخد id مختلف للتدرّج، وإلا المتصفح بيربط أول واحد بس
     const gradientId = `ig-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -5167,7 +5149,7 @@ const readMarketingDraft = () => {
     }
 };
 
-function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCampaign, onDeleteCampaign, onGoToProperties, facebookPage = null, instagramAccount = null, onPublishPost = null, onUpdatePost = null, onDeletePost = null, openSection = "", onSectionConsumed = null, ownerId = "" }) {
+function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCampaign, onDeleteCampaign, onGoToProperties, facebookPage = null, instagramAccount = null, onPublishPost = null, onUpdatePost = null, onDeletePost = null, openSection = "", onSectionConsumed = null, ownerId = "", onGoToAccount = null }) {
     const ar = lang === "ar";
     const [draftSnapshot] = useState(() => readMarketingDraft());
     const [selectedPropertyId, setSelectedPropertyId] = useState(() => String(draftSnapshot.propertyId || properties[0]?.id || ""));
@@ -5195,14 +5177,6 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
     const [platformTargets, setPlatformTargets] = useState({});
     const [publishing, setPublishing] = useState(false);
     const [showAccounts, setShowAccounts] = useState(false);
-    const [demoConnectedAccounts, setDemoConnectedAccounts] = useState(() => {
-        try {
-            const saved = JSON.parse(localStorage.getItem("aqarly_marketing_demo_accounts") || "{}");
-            return { facebook: false, instagram: false, tiktok: false, x: false, ...saved };
-        } catch {
-            return { facebook: false, instagram: false, tiktok: false, x: false };
-        }
-    });
     const [selectedPages, setSelectedPages] = useState(() => {
         try {
             return JSON.parse(localStorage.getItem("aqarly_marketing_selected_pages") || "{}");
@@ -5218,10 +5192,6 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         const nextHour = new Date(Date.now() + 60 * 60 * 1000);
         return new Date(nextHour.getTime() - nextHour.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
     });
-
-    useEffect(() => {
-        try { localStorage.setItem("aqarly_marketing_demo_accounts", JSON.stringify(demoConnectedAccounts)); } catch (error) { console.error("Could not save demo account states:", error); }
-    }, [demoConnectedAccounts]);
 
     // نحفظ المسودة كل ما حاجة تتغير، عشان الريفريش ميلغيش اللي هو كاتبه
     useEffect(() => {
@@ -5331,15 +5301,9 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         mobileAutomation: "الأتمتة",
         mobileCampaigns: "إعلاناتي",
         accountsTitle: "حسابات النشر والصفحات",
-        accountsHint: "اختبر اختيار الصفحة لكل منصة. الربط الحقيقي سيتم عبر تسجيل الدخول الآمن من الـBackend.",
+        accountsHint: "دي الحسابات المربوطة فعلاً بحسابك. الربط والفصل بيتموا من صفحة الحساب.",
         manageAccounts: "إدارة الحسابات والصفحات",
-        demoConnected: "معاينة الربط مفعّلة",
         notConnected: "غير مربوط",
-        tryConnection: "اختبار واجهة الربط",
-        resetConnection: "إلغاء المعاينة",
-        choosePage: "صفحة النشر",
-        selectPage: "اختر صفحة تجريبية",
-        demoOnly: "بيانات تجريبية للواجهة فقط — لم يتم الاتصال بأي حساب فعلي.",
         timing: "موعد النشر",
         publishNow: "بعد الموافقة وربط الحساب",
         schedule: "جدولة النشر",
@@ -5427,7 +5391,7 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         mobileAutomation: "Automation",
         mobileCampaigns: "My ads",
         accountsTitle: "Publishing accounts & pages",
-        accountsHint: "Preview page selection for each platform. Real connection will use secure backend sign-in.",
+        accountsHint: "These are the accounts actually linked to your account. Linking and unlinking happen on the account page.",
         manageAccounts: "Manage accounts & pages",
         demoConnected: "Connection preview enabled",
         notConnected: "Not connected",
@@ -5502,20 +5466,10 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         commercial: ar ? "عقار تجاري" : "Commercial property"
     };
 
-    const toggleDemoConnection = (platformId) => {
-        const nextValue = !demoConnectedAccounts[platformId];
-        const firstPage = DEMO_PLATFORM_PAGES[platformId]?.[0]?.value || "";
-        setDemoConnectedAccounts((current) => ({ ...current, [platformId]: nextValue }));
-        setSelectedPages((current) => ({ ...current, [platformId]: nextValue ? (current[platformId] || firstPage) : "" }));
-        setNotice(text.demoOnly);
-    };
-
     const platformPageSummary = (campaign) => (campaign.platforms || []).map((platform) => {
-        // بوست اتنشر فعلاً: اسم الصفحة جاي من السيرفر، مش من بيانات المعاينة
+        // بوست اتنشر فعلاً: اسم الصفحة جاي من السيرفر
         if (platform === "facebook" && campaign.pageName) return `${platformLabel(platform)}: ${campaign.pageName}`;
-        const pageId = campaign.selectedPages?.[platform];
-        const page = DEMO_PLATFORM_PAGES[platform]?.find((item) => item.value === pageId);
-        return page ? `${platformLabel(platform)}: ${ar ? page.label : page.en}` : null;
+        return null;
     }).filter(Boolean);
 
     const makeSuggestedCopy = () => {
@@ -5885,7 +5839,7 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
         : campaign.status === "failed"
             ? text.monitoringFailed
             : text.monitoringWaiting;
-    const connectedPreviewCount = AD_PLATFORMS.filter((platform) => demoConnectedAccounts[platform.id]).length;
+    const connectedAccountsCount = AD_PLATFORMS.filter((platform) => Boolean(connectedPlatforms[platform.id])).length;
     const minScheduleDateTime = (() => {
         const now = new Date();
         return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -5998,34 +5952,55 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
                             </div>
                             <button type="button" className="marketing-accounts-toggle" aria-expanded={showAccounts} onClick={() => setShowAccounts((value) => !value)}>
                                 <span><Icon name="link" size={16} /> {text.manageAccounts}</span>
-                                <span className="marketing-accounts-toggle-meta">{connectedPreviewCount}/{AD_PLATFORMS.length}</span>
+                                <span className="marketing-accounts-toggle-meta">{connectedAccountsCount}/{AD_PLATFORMS.length}</span>
                                 <Icon name={showAccounts ? "chevron-down" : "chevron"} size={16} />
                             </button>
                             {showAccounts && <div className="marketing-accounts-panel">
                                 <p className="marketing-accounts-hint">{text.accountsHint}</p>
                                 <div className="marketing-account-grid">
                                     {AD_PLATFORMS.map((platform) => {
-                                        const isPreviewConnected = Boolean(demoConnectedAccounts[platform.id]);
-                                        const pageOptions = DEMO_PLATFORM_PAGES[platform.id] || [];
-                                        return <article className="marketing-account-card" key={platform.id}>
-                                            <div className="marketing-account-card-head">
-                                                <span className={`marketing-platform-mark ${platform.id}`}><PlatformLogo platform={platform.id} size={19} /></span>
-                                                <strong>{text[platform.id]}</strong>
-                                                <span className={`marketing-account-status ${isPreviewConnected ? "preview-on" : "preview-off"}`}><i />{isPreviewConnected ? text.demoConnected : text.notConnected}</span>
-                                            </div>
-                                            <button type="button" className="marketing-connect-button" onClick={() => toggleDemoConnection(platform.id)}>
-                                                {isPreviewConnected ? text.resetConnection : text.tryConnection}
+                                        const isConnected = Boolean(connectedPlatforms[platform.id]);
+                                        const accountName = platform.id === "facebook"
+                                            ? ((facebookPage && facebookPage.name) || "")
+                                            : (instagramAccount ? (instagramAccount.handle || instagramAccount.name) : "");
+                                        const cardBody = (
+                                            <>
+                                                <div className="marketing-account-card-head">
+                                                    <span className={`marketing-platform-mark ${platform.id}`}><PlatformLogo platform={platform.id} size={19} /></span>
+                                                    <strong>{text[platform.id]}</strong>
+                                                    <span className={`marketing-account-status ${isConnected ? "preview-on" : "preview-off"}`}><i />{isConnected ? (ar ? "متصل" : "Connected") : text.notConnected}</span>
+                                                </div>
+                                                <div className="marketing-account-page">
+                                                    <span>{platform.id === "facebook" ? (ar ? "صفحة النشر" : "Publishing page") : (ar ? "حساب النشر" : "Publishing account")}</span>
+                                                    <strong dir="auto">{isConnected && accountName ? accountName : (ar ? "مفيش حساب مربوط" : "No account linked")}</strong>
+                                                </div>
+                                            </>
+                                        );
+                                        return (
+                                            <button
+                                                type="button"
+                                                className={`marketing-account-card ${isConnected ? "is-connected" : "is-disconnected"}`}
+                                                key={platform.id}
+                                                onClick={() => {
+                                                    if (isConnected) {
+                                                        if (onGoToAccount) onGoToAccount();
+                                                        return;
+                                                    }
+                                                    setNotice(ar ? "لسه مفيش حساب مربوط على المنصة دي. اربطه الأول من صفحة الحساب." : "No account is linked for this platform yet. Connect it first from the account page.");
+                                                }}
+                                            >
+                                                {cardBody}
                                             </button>
-                                            <label className="marketing-page-select"><span>{text.choosePage}</span>
-                                                <select value={selectedPages[platform.id] || ""} disabled={!isPreviewConnected} onChange={(event) => setSelectedPages((current) => ({ ...current, [platform.id]: event.target.value }))}>
-                                                    <option value="">{text.selectPage}</option>
-                                                    {pageOptions.map((page) => <option key={page.value} value={page.value}>{ar ? page.label : page.en}</option>)}
-                                                </select>
-                                            </label>
-                                        </article>;
+                                        );
                                     })}
                                 </div>
-                                <small className="marketing-demo-disclaimer"><Icon name="info" size={14} /> {text.demoOnly}</small>
+                                <button
+                                    type="button"
+                                    className="marketing-connect-button marketing-accounts-manage"
+                                    onClick={() => { if (onGoToAccount) onGoToAccount(); }}
+                                >
+                                    <Icon name="link" size={15} /> {ar ? "إدارة الحسابات في صفحة الحساب" : "Manage accounts on the account page"}
+                                </button>
                             </div>}
                         </div>
 
@@ -9827,6 +9802,7 @@ function App() {
                         <MarketingAds
                             lang={lang}
                             ownerId={session && session.user ? session.user.id : ""}
+                            onGoToAccount={() => setActive("account")}
                             openSection={marketingSection}
                             onSectionConsumed={() => setMarketingSection("")}
                             properties={properties}

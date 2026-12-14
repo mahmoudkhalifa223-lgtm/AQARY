@@ -3589,6 +3589,7 @@ button {
 
 .dashboard-interaction,
 .lead-table-row,
+.all-client-row,
 .top-property-row,
 .dashboard-alert-row,
 .interested-customer-row {
@@ -3598,6 +3599,7 @@ button {
 
     .dashboard-interaction:hover,
     .lead-table-row:hover,
+    .all-client-row:hover,
     .top-property-row:hover,
     .dashboard-alert-row:hover,
     .interested-customer-row:hover {
@@ -3609,6 +3611,7 @@ button {
 
     .dashboard-interaction:focus-visible,
     .lead-table-row:focus-visible,
+    .all-client-row:focus-visible,
     .top-property-row:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 2px;
@@ -7619,6 +7622,7 @@ button {
     .entry-control,
     .welcome-action,
     .view-all-button,
+    .filter-chip,
     .property-back-button,
     .property-match-button,
     .property-submit,
@@ -7658,6 +7662,7 @@ button {
     .entry-control::after,
     .welcome-action::after,
     .view-all-button::after,
+    .filter-chip::after,
     .property-back-button::after,
     .property-match-button::after,
     .property-submit::after,
@@ -7687,6 +7692,7 @@ button {
     .entry-control:hover::after,
     .welcome-action:hover::after,
     .view-all-button:hover::after,
+    .filter-chip:hover::after,
     .property-back-button:hover::after,
     .property-match-button:hover::after,
     .property-submit:hover::after,
@@ -7707,6 +7713,7 @@ button {
     .entry-control:hover,
     .welcome-action:hover,
     .view-all-button:hover,
+    .filter-chip:hover,
     .property-back-button:hover,
     .property-match-button:hover,
     .property-submit:hover,
@@ -7964,7 +7971,7 @@ button {
 .stat-card {
     animation: fade-up .55s backwards;
     cursor: pointer;
-    transition: transform .28s cubic-bezier(.2, .8, .2, 1), border-color .25s ease, box-shadow .28s ease, filter .3s ease, opacity .3s ease;
+    transition: transform .28s cubic-bezier(.2, .8, .2, 1), border-color .25s ease, box-shadow .28s ease;
 }
 
     .stat-card:hover {
@@ -7973,31 +7980,12 @@ button {
         box-shadow: 0 0 0 1px rgba(46, 204, 142, .22), 0 12px 32px rgba(46, 204, 142, .22);
     }
 
-.stat-card-focused,
-.stat-card-focused:hover {
-    transform: translateY(-8px) scale(1.09);
-    z-index: 5;
-    border-color: rgba(46, 204, 142, .85);
-    box-shadow: 0 0 0 1px rgba(46, 204, 142, .5), 0 22px 60px rgba(46, 204, 142, .42);
-}
-
-.sidebar,
-.topbar,
-.dashboard-page > *:not(.dashboard-stats-grid) {
-    transition: filter .3s ease, opacity .3s ease;
-}
-
-body.stat-focus-active .sidebar,
-body.stat-focus-active .topbar,
-body.stat-focus-active .dashboard-page > *:not(.dashboard-stats-grid),
-body.stat-focus-active .stat-card:not(.stat-card-focused) {
-    filter: blur(7px);
-    opacity: .55;
-}
-
-body.stat-focus-active .dashboard-stats-grid {
-    position: relative;
-    z-index: 5;
+/* الكروت بقت أزرار بتنقّل، بنفس الشكل والحواف */
+button.stat-card {
+    width: 100%;
+    text-align: start;
+    color: inherit;
+    font: inherit;
 }
 
 /* ===== Login screen glow + white logo tile ===== */
@@ -8909,7 +8897,8 @@ body.stat-focus-active .dashboard-stats-grid {
     .account-link-dialog-primary,
     .account-link-dialog-ghost,
     .aq-tour-button,
-    .aq-tour-expand {
+    .aq-tour-expand,
+    .filter-chip {
         --glow: 46, 204, 142;
         position: relative;
         overflow: hidden;
@@ -8925,7 +8914,8 @@ body.stat-focus-active .dashboard-stats-grid {
         .account-link-dialog-primary::after,
         .account-link-dialog-ghost::after,
         .aq-tour-button::after,
-        .aq-tour-expand::after {
+        .aq-tour-expand::after,
+        .filter-chip::after {
             content: "";
             position: absolute;
             inset: 0;
@@ -8942,7 +8932,8 @@ body.stat-focus-active .dashboard-stats-grid {
         .account-link-dialog-primary:active:not(:disabled),
         .account-link-dialog-ghost:active:not(:disabled),
         .aq-tour-button:active:not(:disabled),
-        .aq-tour-expand:active:not(:disabled) {
+        .aq-tour-expand:active:not(:disabled),
+        .filter-chip:active:not(:disabled) {
             border-color: rgba(var(--glow), .8);
             box-shadow: 0 0 0 1px rgba(var(--glow), .32), 0 0 18px rgba(var(--glow), .4), inset 0 0 14px rgba(var(--glow), .12);
         }
@@ -8952,7 +8943,8 @@ body.stat-focus-active .dashboard-stats-grid {
             .account-link-dialog-primary:active:not(:disabled)::after,
             .account-link-dialog-ghost:active:not(:disabled)::after,
             .aq-tour-button:active:not(:disabled)::after,
-            .aq-tour-expand:active:not(:disabled)::after {
+            .aq-tour-expand:active:not(:disabled)::after,
+            .filter-chip:active:not(:disabled)::after {
                 animation: aqTouchSheen .7s ease both;
             }
 
@@ -11127,4 +11119,215 @@ body {
 .property-comment-top .platform-chip,
 .client-detail-comment-meta .platform-chip {
     flex: 0 0 auto;
+}
+
+/* ===== عرض المزيد + صفحات كل التفاعلات وكل العملاء ===== */
+/* الكارتين بيقفوا في عمود عشان الزراير تقعد على آخر الكارت */
+.interactions-panel,
+.top-customers-panel {
+    display: flex;
+    flex-direction: column;
+}
+
+.panel-card-actions {
+    margin-top: auto;
+    padding-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.card-more-button {
+    width: 100%;
+    justify-content: center;
+    min-height: 34px;
+}
+
+.card-primary-wide {
+    width: 100%;
+}
+
+/* الصفحة الكاملة */
+.all-screen {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.all-screen-head {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+
+.screen-back-button {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 12px;
+}
+
+.screen-title-block {
+    min-width: 0;
+    flex: 1;
+}
+
+    .screen-title-block h1 {
+        color: var(--text);
+        font-size: 19px;
+        font-weight: 700;
+        line-height: 1.3;
+    }
+
+    .screen-title-block p {
+        margin-top: 3px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.7;
+    }
+
+.screen-count {
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    border-radius: 20px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: 800 11px Manrope, 'IBM Plex Sans Arabic', sans-serif;
+}
+
+.filter-row {
+    display: flex;
+    gap: 8px;
+}
+
+.filter-chip {
+    min-height: 35px;
+    padding: 0 13px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--surface-soft);
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    transition: background .2s ease, border-color .2s ease, color .2s ease, box-shadow .25s ease, transform .2s ease;
+}
+
+    .filter-chip.is-active {
+        background: var(--accent-soft);
+        border-color: rgba(39, 183, 165, .45);
+        color: var(--accent);
+        box-shadow: 0 0 0 1px rgba(39, 183, 165, .18), 0 0 14px rgba(39, 183, 165, .18);
+    }
+
+@media (hover: hover) {
+    .filter-chip:hover {
+        border-color: rgba(39, 183, 165, .4);
+        background: var(--accent-soft);
+        color: var(--accent);
+    }
+}
+
+.filter-chip:active {
+    transform: translateY(1px);
+}
+
+.filter-chip:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+.all-list-panel {
+    padding: 6px 19px 8px;
+}
+
+    .all-list-panel .dashboard-interaction:first-child {
+        border-top: 0;
+    }
+
+    .all-list-panel .lead-table {
+        margin-top: 10px;
+    }
+
+@media (max-width: 760px) {
+    .all-list-panel {
+        padding: 4px 15px 6px;
+    }
+
+    .screen-title-block h1 {
+        font-size: 17px;
+    }
+}
+
+/* صف العميل في صفحة «كل العملاء»: أفاتار + اسم + درجة الاهتمام + التصنيف */
+.all-client-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 9px;
+    margin-inline: -9px;
+    border-radius: 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+    .all-client-row:last-child {
+        border-bottom: 0;
+    }
+
+.all-client-copy {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+    .all-client-copy strong {
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 700;
+    }
+
+    .all-client-copy small {
+        color: var(--muted);
+        font-size: 10px;
+    }
+
+.all-client-score {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+    .all-client-score .score-track {
+        width: 54px;
+        height: 5px;
+    }
+
+    .all-client-score strong {
+        color: var(--text);
+        font: 800 12px Manrope, sans-serif;
+        min-width: 20px;
+        text-align: end;
+    }
+
+/* الكروت بقت أزرار: نفس إحساس الضغط والفوكس بتوع باقي الأزرار */
+button.stat-card:active {
+    transform: translateY(-2px) scale(1.005);
+}
+
+button.stat-card:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+/* الكارت اللي بننزل عليه من كروت الإحصائيات */
+.scroll-target:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
 }

@@ -966,7 +966,7 @@ function ChangePasswordDialog({ lang, onChangePassword, onClose }) {
     );
 }
 
-function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaResult = "", onChangePassword = null, onChangeAvatar = null, onAccountsChanged = null }) {
+function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaResult = "", onChangePassword = null, onChangeAvatar = null, onAccountsChanged = null, ownerId = "" }) {
     const c = accountCopy[lang] || accountCopy.ar;
     const [form, setForm] = useState(() => ({
         name: profile.name || t.profileName,
@@ -1054,10 +1054,14 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
             return undefined;
         }
 
+        // من غير صاحب الحساب منعرفش نجيب صفوفه، فمنقراش حاجة
+        if (!ownerId) return undefined;
+
         let alive = true;
         supabase
             .from("linked_accounts")
             .select("*")
+            .eq("owner_id", ownerId)
             .order("created_at", { ascending: true })
             .then(({ data, error: loadError }) => {
                 if (!alive) return;
@@ -1179,10 +1183,12 @@ function AccountPage({ lang, t, profile, onSaveProfile, onBack, onLogout, metaRe
                 .from("linked_accounts")
                 .update({ instagram_business_account_id: null, instagram_username: null })
                 .eq("id", entry.instagramOf)
+                .eq("owner_id", ownerId)
             : await supabase
                 .from("linked_accounts")
                 .delete()
-                .eq("id", entry.id);
+                .eq("id", entry.id)
+                .eq("owner_id", ownerId);
 
         if (disconnectError) {
             console.error("Could not disconnect the account:", disconnectError);
@@ -1969,7 +1975,8 @@ async function syncPropertyMedia(ownerId, propertyId, items) {
     const { data: existingRows, error: readError } = await supabase
         .from("property_media")
         .select("id, path")
-        .eq("property_id", propertyId);
+        .eq("property_id", propertyId)
+        .eq("owner_id", ownerId);
 
     if (readError) console.error("Could not read the property media rows:", readError);
 
@@ -1980,7 +1987,8 @@ async function syncPropertyMedia(ownerId, propertyId, items) {
         const { error: deleteError } = await supabase
             .from("property_media")
             .delete()
-            .in("id", stale.map((row) => row.id));
+            .in("id", stale.map((row) => row.id))
+            .eq("owner_id", ownerId);
 
         if (deleteError) console.error("Could not delete the removed media rows:", deleteError);
 
@@ -2011,15 +2019,15 @@ async function syncPropertyMedia(ownerId, propertyId, items) {
     for (const row of finalRows) {
         const existingId = existingByPath.get(row.path);
         if (!existingId) continue;
-        await supabase.from("property_media").update({ position: row.position }).eq("id", existingId);
+        await supabase.from("property_media").update({ position: row.position }).eq("id", existingId).eq("owner_id", ownerId);
     }
 
     const cover = finalRows.find((row) => row.kind === "image") || finalRows[0];
     if (cover) {
-        await supabase.from("properties").update({ cover_path: cover.path }).eq("id", propertyId);
+        await supabase.from("properties").update({ cover_path: cover.path }).eq("id", propertyId).eq("owner_id", ownerId);
     } else if (!items.length) {
         // اتحذف كل حاجة: لازم الغلاف يتمسح كمان، وإلا المعاينة هتفضل بتحاول تجيب ملف مش موجود
-        await supabase.from("properties").update({ cover_path: null }).eq("id", propertyId);
+        await supabase.from("properties").update({ cover_path: null }).eq("id", propertyId).eq("owner_id", ownerId);
     }
 
     return { failed };
@@ -2043,12 +2051,13 @@ async function signedMediaUrl(path) {
 }
 
 // بنقرأ وسائط العقار من السيرفر ونوقّع لها لينكات، عشان تفضل ظاهرة بعد أي حفظ أو تحديث
-async function loadPropertyMedia(propertyId) {
-    if (!supabase || !propertyId) return [];
+async function loadPropertyMedia(ownerId, propertyId) {
+    if (!supabase || !propertyId || !ownerId) return [];
     const { data: rows, error } = await supabase
         .from("property_media")
         .select("id, path, kind, position")
         .eq("property_id", propertyId)
+        .eq("owner_id", ownerId)
         .order("position", { ascending: true });
 
     if (error) {
@@ -3552,7 +3561,7 @@ function PropertyManager({ lang, properties, onAddProperty, onUpdateProperty, on
     );
 }
 
-function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit }) {
+function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, ownerId = "", pageScope = null }) {
     const ar = lang === "ar";
     const [status, setStatus] = useState(property.status || "available");
     // أرقام البوستات وتعليقات العملاء بتاعت العقار ده، جاية من فيسبوك
@@ -3632,6 +3641,12 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit }) {
                 return;
             }
 
+            // من غير صاحب الحساب منعرفش نجيب أرقامه
+            if (!ownerId) {
+                setDetailState("unavailable");
+                return;
+            }
+
             setDetailState("loading");
 
             // بوستات العقار ده من social_posts (كل الأعمدة، عشان أعمدة إنستجرام تيجي معاها)
@@ -3640,6 +3655,7 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit }) {
                     .from("social_posts")
                     .select("*")
                     .eq("property_id", property.id)
+                    .eq("owner_id", ownerId)
                     .order("posted_at", { ascending: false })
                     .limit(20);
 
@@ -3657,15 +3673,17 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit }) {
                 if (!postIds.length) return { data: [] };
                 const withSource = await supabase
                     .from("social_comments")
-                    .select("id, body, permalink_url, commented_at, author_name, post_id, like_count, removed_at, source")
+                    .select("id, body, permalink_url, commented_at, author_name, post_id, like_count, removed_at, source, account_id")
                     .in("post_id", postIds)
+                    .eq("owner_id", ownerId)
                     .order("commented_at", { ascending: false })
                     .limit(20);
                 if (!withSource.error) return withSource;
                 return supabase
                     .from("social_comments")
-                    .select("id, body, permalink_url, commented_at, author_name, post_id, like_count, removed_at")
+                    .select("id, body, permalink_url, commented_at, author_name, post_id, like_count, removed_at, account_id")
                     .in("post_id", postIds)
+                    .eq("owner_id", ownerId)
                     .order("commented_at", { ascending: false })
                     .limit(20);
             };
@@ -3677,17 +3695,20 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit }) {
                     .from("interactions")
                     .select("id, kind, note, happened_at, source")
                     .eq("property_id", property.id)
+                    .eq("owner_id", ownerId)
                     .order("happened_at", { ascending: false })
                     .limit(20),
             ]);
 
             if (!alive) return;
 
-            const livePosts = posts.filter((post) => !post.removed_at
-                || (Boolean(post.instagram_media_id || post.instagram_permalink) && !post.instagram_removed_at));
+            // صفحة اتفصلت من «ربط الحسابات»؟ بوستاتها وتعليقاتها متظهرش هنا
+            const pageAllows = (accountId) => (!pageScope || !pageScope.ready ? true : pageScope.accountLinked(accountId));
+            const livePosts = posts.filter((post) => pageAllows(post.account_id) && (!post.removed_at
+                || (Boolean(post.instagram_media_id || post.instagram_permalink) && !post.instagram_removed_at)));
             const postById = new Map(posts.map((post) => [String(post.id), post]));
             const liveComments = (Array.isArray(commentsResult.data) ? commentsResult.data : [])
-                .filter((comment) => !comment.removed_at)
+                .filter((comment) => !comment.removed_at && pageAllows(comment.account_id))
                 .map((comment) => {
                     const post = postById.get(String(comment.post_id)) || null;
                     const source = comment.source || (post && post.source) || (post && post.instagram_permalink && !post.permalink ? "instagram" : "");
@@ -3705,7 +3726,8 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit }) {
         loadPropertyNumbers();
 
         return () => { alive = false; };
-    }, [property.id]);
+        // pageScope ثابت طالما الحسابات المربوطة ما اتغيرتش، فمش بيعمل ريفريش زيادة
+    }, [property.id, ownerId, pageScope]);
 
     const totals = postRows.reduce((sum, post) => ({
         impressions: sum.impressions + (Number(post.impressions) || 0),
@@ -5695,6 +5717,7 @@ const entryCopy = {
         createAccount: "إنشاء حساب جديد",
         loginTitle: "أهلاً بعودتك!",
         loginDescription: "سجّل دخولك وكمّل متابعة عملائك.",
+        sessionExpired: "جلسة الحساب التاني انتهت. الإيميل متسجل تحت، اكتب كلمة المرور وادخل تاني.",
         registerTitle: "ابدأ رحلتك مع AQARY",
         registerDescription: "أنشئ حسابك في خطوات بسيطة.",
         name: "الاسم بالكامل",
@@ -5757,6 +5780,7 @@ const entryCopy = {
         createAccount: "Create an account",
         loginTitle: "Welcome back!",
         loginDescription: "Sign in and continue managing your leads.",
+        sessionExpired: "That account's session expired. Your email is filled in below, enter the password and sign in again.",
         registerTitle: "Start your journey with AQARY",
         registerDescription: "Create your account in a few simple steps.",
         name: "Full name",
@@ -6024,18 +6048,19 @@ async function uploadAvatar(userId, blob, previousUrl = "") {
     return data.publicUrl;
 }
 
-function EntryFlow({ lang, setLang, theme, setTheme, onFinish }) {
-    const [screen, setScreen] = useState("welcome");
+function EntryFlow({ lang, setLang, theme, setTheme, onFinish, initialEmail = "", expiredNotice = false }) {
+    // لو جاي من تبديل حساب جلسته بقت قديمة: بيفتح على شاشة الدخول والإيميل متسجل
+    const [screen, setScreen] = useState(expiredNotice ? "login" : "welcome");
     const [step, setStep] = useState(0);
     const [showPassword, setShowPassword] = useState(false);
 
     // بيانات الفورم + حالة الإرسال (تسجيل الدخول بقى حقيقي مع Supabase)
-    const [email, setEmail] = useState("");
+    const [email, setEmail] = useState(initialEmail);
     const [password, setPassword] = useState("");
     const [name, setName] = useState("");
     const [phone, setPhone] = useState("");
     const [formError, setFormError] = useState("");
-    const [formNotice, setFormNotice] = useState("");
+    const [formNotice, setFormNotice] = useState(expiredNotice ? entryCopy[lang].sessionExpired : "");
     const [submitting, setSubmitting] = useState(false);
 
     // خطوة صورة الحساب بعد التسجيل
@@ -7635,6 +7660,37 @@ const campaignToPostRow = (campaign, ownerId) => ({
 // البوستات القديمة اللي كانت بتتحفظ في المتصفح id بتاعها رقم، والجديدة uuid من السيرفر
 const isServerPostId = (id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id);
 
+// الصفحة اللي اتشالت من «ربط الحسابات»: بوستاتها وتعليقاتها ميتعرضوش.
+// لو الحسابات المربوطة لسه ما وصلتش (null) منفلترش حاجة خالص.
+function buildPageScope(accountRows) {
+    if (!Array.isArray(accountRows)) {
+        return { ready: false, accountLinked: () => true, pageLinked: () => true };
+    }
+
+    const ids = new Set();
+    const names = new Set();
+
+    accountRows.forEach((row) => {
+        if (!row) return;
+        if (row.id) ids.add(String(row.id));
+        if (row.external_id) ids.add(String(row.external_id));
+        const name = String(row.name || "").trim().toLowerCase();
+        if (name) names.add(name);
+    });
+
+    return {
+        ready: true,
+        // صف مربوط بصفحة معينة (account_id) لازم تكون الصفحة لسه مربوطة
+        accountLinked: (accountId) => (!accountId ? true : ids.has(String(accountId))),
+        // بوست منشور على صفحة اسمها مش موجود في الحسابات المربوطة = الصفحة اتفصلت
+        pageLinked: (pageName) => {
+            const clean = String(pageName || "").trim().toLowerCase();
+            if (!clean) return true;
+            return names.has(clean);
+        },
+    };
+}
+
 function PasswordRecoveryScreen({ lang, onDone, onCancel = null, initialError = "" }) {
     const ar = lang === "ar";
     const [newPassword, setNewPassword] = useState("");
@@ -7708,9 +7764,22 @@ function PasswordRecoveryScreen({ lang, onDone, onCancel = null, initialError = 
     );
 }
 
+// الوضع الليلي/النهاري بيتحفظ في المتصفح، عشان ميرجعش فاتح بعد أي ريفريش
+const THEME_STORAGE_KEY = "aqarly_theme";
+
+function readSavedTheme() {
+    try {
+        const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+        if (savedTheme === "dark" || savedTheme === "light") return savedTheme;
+    } catch (error) {
+        console.error("Could not load the theme:", error);
+    }
+    return "dark";
+}
+
 function App() {
     // 1. Basic application states
-    const [theme, setTheme] = useState("dark");
+    const [theme, setTheme] = useState(readSavedTheme);
     const [lang, setLang] = useState("ar");
     // القسم المفتوح بيتفضل زي ما هو بعد الريفريش (مش يرجع للداشبورد كل مرة)
     const [active, setActive] = useState(() => {
@@ -7785,6 +7854,9 @@ function App() {
     const [facebookPage, setFacebookPage] = useState(null);
     // الصف اللي فيه حساب إنستجرام مربوط (بييجي مع صف الصفحة في linked_accounts)
     const [instagramAccountRow, setInstagramAccountRow] = useState(null);
+    // كل الحسابات المربوطة (مش الصفحة بس): منها بنعرف الصفحات اللي لسه مربوطة
+    const [linkedAccountRows, setLinkedAccountRows] = useState([]);
+    const [linkedAccountsLoaded, setLinkedAccountsLoaded] = useState(false);
 
     // نعيد قراءة الصفحة المربوطة، عشان شاشة التسويق تتحدث فورًا بعد ربط أو فصل
     const refreshFacebookPage = async () => {
@@ -7793,15 +7865,25 @@ function App() {
             setInstagramAccountRow(null);
             return;
         }
+        const { data: authData } = await supabase.auth.getSession();
+        const ownerUserId = authData && authData.session && authData.session.user ? authData.session.user.id : "";
+        if (!ownerUserId) {
+            setFacebookPage(null);
+            setInstagramAccountRow(null);
+            return;
+        }
         const { data, error } = await supabase
             .from("linked_accounts")
             .select("id, platform, external_id, name, handle, status, instagram_business_account_id, instagram_username")
+            .eq("owner_id", ownerUserId)
             .order("created_at", { ascending: true });
         if (error) {
             console.warn("Could not refresh the linked page:", error);
             return;
         }
         const rows = Array.isArray(data) ? data : [];
+        setLinkedAccountRows(rows);
+        setLinkedAccountsLoaded(true);
         setFacebookPage(rows.find((row) => row.platform === "facebook") || null);
         setInstagramAccountRow(rows.find((row) => row.instagram_business_account_id) || null);
     };
@@ -7844,6 +7926,28 @@ function App() {
         }
     });
 
+    // الصفحات اللي لسه مربوطة: البوستات والتعليقات بتاعة غيرها متتعرضش
+    const pageScope = useMemo(
+        () => buildPageScope(linkedAccountsLoaded ? linkedAccountRows : null),
+        [linkedAccountRows, linkedAccountsLoaded],
+    );
+    const visibleCampaigns = useMemo(
+        () => campaigns.filter((campaign) => pageScope.pageLinked(campaign.pageName)),
+        [campaigns, pageScope],
+    );
+    const visibleCampaignRows = useMemo(
+        () => campaignRows.filter((campaign) => pageScope.pageLinked(campaign.page_name)),
+        [campaignRows, pageScope],
+    );
+    const visibleSocialPostRows = useMemo(
+        () => socialPostRows.filter((post) => pageScope.accountLinked(post.account_id)),
+        [socialPostRows, pageScope],
+    );
+    const visibleInteractions = useMemo(
+        () => interactions.filter((row) => pageScope.pageLinked(row.page_name) && pageScope.accountLinked(row.account_id)),
+        [interactions, pageScope],
+    );
+
     // 3. Remember the completed welcome/login flow
     const [entryCompleted, setEntryCompleted] = useState(() => {
         try {
@@ -7863,6 +7967,9 @@ function App() {
     const [authPending, setAuthPending] = useState(false);
     // جاي من لينك «نسيت كلمة المرور»؟ نعرضله شاشة كلمة مرور جديدة الأول
     const [passwordRecovery, setPasswordRecovery] = useState(STARTED_IN_PASSWORD_RECOVERY);
+    // تبديل حساب جلسته انتهت: بنفتح شاشة الدخول بنفس الإيميل ورسالة واضحة
+    const [switchPrefillEmail, setSwitchPrefillEmail] = useState("");
+    const [switchExpired, setSwitchExpired] = useState(false);
 
     // بعد ما يحفظ كلمة المرور بنشيل التوكن من اللينك عشان الريفريش مايفتحهاش تاني
     const finishPasswordRecovery = () => {
@@ -7988,32 +8095,59 @@ function App() {
     // بنقرا الليستة من المتصفح من جديد لما نفتح القايمة (بعد تسجيل دخول أو إضافة حساب)
     const refreshSavedAccounts = () => setSavedAccounts(readSavedAccounts());
 
-    // تبديل الحساب: بنسجّل جلسة الحساب التاني ونعيد تحميل الصفحة على مساحته
+    // جلسة حساب محفوظ بقت قديمة: بنشيلها من الليستة، وبنفتح شاشة الدخول
+    // بنفس الإيميل مع رسالة «انتهت الجلسة» بدل ما نرميه على شاشة فاضية
+    const handleStaleSwitch = async (account) => {
+        setSavedAccounts(removeAccountEntry(account && account.id));
+        setSwitchPrefillEmail((account && account.email) || "");
+        setSwitchExpired(true);
+        setAuthPending(false);
+        setMobileOpen(false);
+        setSession(null);
+        setEntryCompleted(false);
+        if (supabase) {
+            try {
+                await supabase.auth.signOut({ scope: "local" });
+            } catch (error) {
+                console.error("Could not close the local session:", error);
+            }
+        }
+    };
+
+    // تبديل الحساب: بنسجّل جلسة الحساب التاني وبنعيد تحميل الصفحة على مساحته
     const switchAccount = async (account) => {
-        if (!supabase || !account || !account.session) return;
+        if (!supabase || !account || !account.id) return;
+
+        // التوكن بيتجدد مع الوقت، فبنقرا أحدث نسخة محفوظة في المتصفح
+        // مش النسخة اللي كانت معروضة على الشاشة وقت ما الليستة اتفتحت
+        const fresh = readSavedAccounts().find((item) => item.id === account.id) || account;
+        const freshSession = fresh && fresh.session ? fresh.session : null;
+
+        if (!freshSession || !freshSession.access_token || !freshSession.refresh_token) {
+            await handleStaleSwitch(fresh || account);
+            return;
+        }
+
         setAuthPending(true);
         try {
-            const { error } = await supabase.auth.setSession({
-                access_token: account.session.access_token,
-                refresh_token: account.session.refresh_token,
+            const { data, error } = await supabase.auth.setSession({
+                access_token: freshSession.access_token,
+                refresh_token: freshSession.refresh_token,
             });
             if (error) throw error;
+            if (!data || !data.session) throw new Error("no_session_after_switch");
+
+            // نتأكد إن الجلسة شغالة فعلاً قبل ما نعيد تحميل الصفحة
+            const { data: userData, error: userError } = await supabase.auth.getUser();
+            if (userError) throw userError;
+            if (!userData || !userData.user || userData.user.id !== account.id) throw new Error("session_not_ready");
+
+            setSwitchExpired(false);
+            setSwitchPrefillEmail("");
             if (typeof window !== "undefined") window.location.reload();
         } catch (error) {
-            console.error("Could not switch the account:", error);
-            // الحساب التاني جلسته بقت قديمة: بنشيله من الليستة وبنرجّع جلسة الحساب الحالي زي ما كانت
-            setSavedAccounts(removeAccountEntry(account.id));
-            if (session && session.access_token && session.refresh_token) {
-                try {
-                    await supabase.auth.setSession({
-                        access_token: session.access_token,
-                        refresh_token: session.refresh_token,
-                    });
-                } catch (restoreError) {
-                    console.error("Could not restore the current session:", restoreError);
-                }
-            }
-            setAuthPending(false);
+            console.warn("Could not switch the account:", error);
+            await handleStaleSwitch(fresh);
         }
     };
 
@@ -8181,6 +8315,7 @@ function App() {
                 const { data } = await supabase
                     .from("alerts")
                     .select("*")
+                    .eq("owner_id", session.user.id)
                     .order("created_at", { ascending: false })
                     .limit(30);
                 if (Array.isArray(data)) setAlerts(data);
@@ -8210,6 +8345,8 @@ function App() {
             setInterestRows(null);
             setFacebookPage(null);
             setInstagramAccountRow(null);
+            setLinkedAccountRows([]);
+            setLinkedAccountsLoaded(false);
             setInteractions([]);
             setAlerts([]);
             setCampaignRows([]);
@@ -8226,22 +8363,25 @@ function App() {
             setPropertiesLoading(true);
             setPropertiesError(false);
 
+            // كل قراءة مربوطة بصاحب الحساب: نفس اللي سياسات الـ RLS بتفرضه، بس صريح في الكود
+            const ownerUserId = session.user.id;
+
             const [propertiesResult, clientsResult, interactionsResult, alertsResult, campaignsResult, interestResult, accountsResult, mediaResult] =
                 await Promise.all([
-                    supabase.from("properties").select("*").order("created_at", { ascending: false }),
-                    supabase.from("clients").select("*").order("created_at", { ascending: false }),
-                    supabase.from("interactions").select("*").order("happened_at", { ascending: false }).limit(100),
-                    supabase.from("alerts").select("*").order("created_at", { ascending: false }).limit(30),
-                    supabase.from("campaigns").select("*").order("created_at", { ascending: false }),
-                    supabase.from("client_interest").select("*").order("score", { ascending: false }).limit(50),
-                    supabase.from("linked_accounts").select("id, platform, external_id, name, handle, status, instagram_business_account_id, instagram_username").order("created_at", { ascending: true }),
-                    supabase.from("property_media").select("id, property_id, path, kind, position").order("position", { ascending: true }),
+                    supabase.from("properties").select("*").eq("owner_id", ownerUserId).order("created_at", { ascending: false }),
+                    supabase.from("clients").select("*").eq("owner_id", ownerUserId).order("created_at", { ascending: false }),
+                    supabase.from("interactions").select("*").eq("owner_id", ownerUserId).order("happened_at", { ascending: false }).limit(100),
+                    supabase.from("alerts").select("*").eq("owner_id", ownerUserId).order("created_at", { ascending: false }).limit(30),
+                    supabase.from("campaigns").select("*").eq("owner_id", ownerUserId).order("created_at", { ascending: false }),
+                    supabase.from("client_interest").select("*").eq("owner_id", ownerUserId).order("score", { ascending: false }).limit(50),
+                    supabase.from("linked_accounts").select("id, platform, external_id, name, handle, status, instagram_business_account_id, instagram_username").eq("owner_id", ownerUserId).order("created_at", { ascending: true }),
+                    supabase.from("property_media").select("id, property_id, path, kind, position").eq("owner_id", ownerUserId).order("position", { ascending: true }),
                 ]);
 
             if (!alive) return;
 
             // بوستات التسويق بقت على السيرفر بدل المتصفح
-            const postsResult = await supabase.from("posts").select("*").order("created_at", { ascending: false });
+            const postsResult = await supabase.from("posts").select("*").eq("owner_id", ownerUserId).order("created_at", { ascending: false });
             if (!alive) return;
             if (postsResult.error) {
                 console.error("Could not load the posts:", postsResult.error);
@@ -8253,6 +8393,7 @@ function App() {
             const socialPostsResult = await supabase
                 .from("social_posts")
                 .select("*")
+                .eq("owner_id", ownerUserId)
                 .order("posted_at", { ascending: false })
                 .limit(50);
             if (!alive) return;
@@ -8341,8 +8482,12 @@ function App() {
                 console.warn("Could not load linked accounts:", accountsResult.error);
                 setFacebookPage(null);
                 setInstagramAccountRow(null);
+                setLinkedAccountRows([]);
+                setLinkedAccountsLoaded(false);
             } else {
                 const accounts = Array.isArray(accountsResult.data) ? accountsResult.data : [];
+                setLinkedAccountRows(accounts);
+                setLinkedAccountsLoaded(true);
                 setFacebookPage(accounts.find((row) => row.platform === "facebook") || null);
                 setInstagramAccountRow(accounts.find((row) => row.instagram_business_account_id) || null);
             }
@@ -8383,6 +8528,15 @@ function App() {
             console.error("Could not save the properties tab:", error);
         }
     }, [propertiesTab]);
+
+    // الوضع الليلي/النهاري بيتحفظ كل ما يتغير، فميرجعش فاتح بعد الريفريش
+    useEffect(() => {
+        try {
+            localStorage.setItem(THEME_STORAGE_KEY, theme);
+        } catch (error) {
+            console.error("Could not save the theme:", error);
+        }
+    }, [theme]);
 
     // نفتكر القسم اللي هو واقف فيه، عشان الريفريش ميرجعوش للداشبورد
     useEffect(() => {
@@ -8478,7 +8632,7 @@ function App() {
                 Array.isArray(property.media) ? property.media : [],
             );
 
-            savedProperty.media = await loadPropertyMedia(savedProperty.id);
+            savedProperty.media = await loadPropertyMedia(session.user.id, savedProperty.id);
             const savedCover = savedProperty.media.find((item) => item.type === "image") || savedProperty.media[0];
             if (savedCover) savedProperty.coverPath = savedCover.storagePath;
 
@@ -8531,6 +8685,7 @@ function App() {
             .from("posts")
             .update(campaignToPostRow(updatedCampaign, ownerId))
             .eq("id", updatedCampaign.id)
+            .eq("owner_id", ownerId)
             .select("*")
             .single();
 
@@ -8544,8 +8699,13 @@ function App() {
     };
 
     const handleDeleteCampaign = async (campaignId) => {
-        if (SUPABASE_READY && supabase && isServerPostId(campaignId)) {
-            const { error } = await supabase.from("posts").delete().eq("id", campaignId);
+        const ownerUserId = session && session.user ? session.user.id : "";
+        if (SUPABASE_READY && supabase && ownerUserId && isServerPostId(campaignId)) {
+            const { error } = await supabase
+                .from("posts")
+                .delete()
+                .eq("id", campaignId)
+                .eq("owner_id", ownerUserId);
             if (error) console.error("Could not delete the post:", error);
         }
 
@@ -8680,29 +8840,35 @@ function App() {
     const openClientDetail = async (clientId) => {
         if (!clientId) return;
 
+        const ownerUserId = session && session.user ? session.user.id : "";
+        if (!ownerUserId) return;
+
         const row = (interestRows || []).find((item) => String(item.client_id) === String(clientId)) || null;
         setClientDetail({ row, comments: [], interactions: [], loading: true, error: "" });
 
         // عمود source بيقول التعليق جاي من أنهي منصة؛ لو لسه مش مضاف بنقرا من غيره
         const loadClientComments = async () => {
-            const withSource = await supabase.from("social_comments").select("id, body, permalink_url, commented_at, post_id, author_name, source").eq("client_id", clientId).order("commented_at", { ascending: false }).limit(20);
+            const withSource = await supabase.from("social_comments").select("id, body, permalink_url, commented_at, post_id, author_name, source, account_id").eq("client_id", clientId).eq("owner_id", ownerUserId).order("commented_at", { ascending: false }).limit(20);
             if (!withSource.error) return withSource;
-            return supabase.from("social_comments").select("id, body, permalink_url, commented_at, post_id, author_name").eq("client_id", clientId).order("commented_at", { ascending: false }).limit(20);
+            return supabase.from("social_comments").select("id, body, permalink_url, commented_at, post_id, author_name, account_id").eq("client_id", clientId).eq("owner_id", ownerUserId).order("commented_at", { ascending: false }).limit(20);
         };
 
         const [commentsResult, interactionsResult, postsResult] = await Promise.all([
             loadClientComments(),
-            supabase.from("interactions").select("id, kind, note, happened_at, property_id, source").eq("client_id", clientId).order("happened_at", { ascending: false }).limit(20),
-            supabase.from("social_posts").select("*").limit(100),
+            supabase.from("interactions").select("id, kind, note, happened_at, property_id, source").eq("client_id", clientId).eq("owner_id", ownerUserId).order("happened_at", { ascending: false }).limit(20),
+            supabase.from("social_posts").select("*").eq("owner_id", ownerUserId).limit(100),
         ]);
 
-        const postById = new Map((Array.isArray(postsResult.data) ? postsResult.data : []).map((post) => [String(post.id), post]));
+        // صفحة اتفصلت؟ تعليقاتها وبوستاتها متتحسبش في كارت العميل
+        const pageAllows = (accountId) => (!pageScope || !pageScope.ready ? true : pageScope.accountLinked(accountId));
+        const livePostRows = (Array.isArray(postsResult.data) ? postsResult.data : []).filter((post) => pageAllows(post.account_id));
+        const postById = new Map(livePostRows.map((post) => [String(post.id), post]));
         const propertyTitle = (propertyId) => {
             const found = properties.find((property) => String(property.id) === String(propertyId));
             return found ? found.title : "";
         };
 
-        const comments = (Array.isArray(commentsResult.data) ? commentsResult.data : []).map((comment) => {
+        const comments = (Array.isArray(commentsResult.data) ? commentsResult.data : []).filter((comment) => pageAllows(comment.account_id)).map((comment) => {
             const post = postById.get(String(comment.post_id));
             const platform = comment.source || (post && post.source) || "";
             const baseLink = post
@@ -8726,7 +8892,7 @@ function App() {
         // الرسالة الجاهزة بتاعة كل عقار، عشان تظهر تحت تعليق العميل
         const replyPropertyIds = [...new Set(comments.map((item) => item.propertyId).filter(Boolean))];
         const replyLookup = replyPropertyIds.length
-            ? await supabase.from("properties").select("id, reply_message").in("id", replyPropertyIds)
+            ? await supabase.from("properties").select("id, reply_message").in("id", replyPropertyIds).eq("owner_id", ownerUserId)
             : { data: [] };
         const replyById = new Map(
             (Array.isArray(replyLookup.data) ? replyLookup.data : []).map((item) => [String(item.id), item.reply_message || ""]),
@@ -8773,6 +8939,7 @@ function App() {
             .from("properties")
             .update({ marketing_status: status })
             .eq("id", propertyId)
+            .eq("owner_id", session.user.id)
             .then(({ error }) => {
                 if (!error) return;
                 console.error("Could not update the property status:", error);
@@ -8802,6 +8969,7 @@ function App() {
                 .from("properties")
                 .update(propertyToRow(updatedProperty))
                 .eq("id", updatedProperty.id)
+                .eq("owner_id", session.user.id)
                 .select()
                 .single();
 
@@ -8812,7 +8980,7 @@ function App() {
 
             const savedProperty = mapPropertyRow(data);
             // من غير السطر ده، الحفظ بيمسح وسائط العقار من الشاشة والمعاينة
-            savedProperty.media = await loadPropertyMedia(savedProperty.id);
+            savedProperty.media = await loadPropertyMedia(session.user.id, savedProperty.id);
             setProperties((current) => current.map((property) => property.id === savedProperty.id ? savedProperty : property));
             setEditingPropertyId(null);
             setActive("property-details");
@@ -8909,7 +9077,11 @@ function App() {
                 setLang={setLang}
                 theme={theme}
                 setTheme={setTheme}
+                initialEmail={switchPrefillEmail}
+                expiredNotice={switchExpired}
                 onFinish={() => {
+                    setSwitchExpired(false);
+                    setSwitchPrefillEmail("");
                     setAuthPending(true);
                 }}
             />
@@ -9018,10 +9190,10 @@ function App() {
                             properties={properties}
                             clients={clients}
                             interestRows={interestRows}
-                            interactions={interactions}
+                            interactions={visibleInteractions}
                             alerts={alerts}
-                            campaigns={campaignRows}
-                            socialPosts={socialPostRows}
+                            campaigns={visibleCampaignRows}
+                            socialPosts={visibleSocialPostRows}
                             onOpenProperty={handleOpenPropertyDetails}
                             loading={propertiesLoading}
                             onOpenClient={openClientDetail}
@@ -9038,6 +9210,7 @@ function App() {
                             onChangePassword={handleChangePassword}
                             onChangeAvatar={handleChangeAvatar}
                             onAccountsChanged={refreshFacebookPage}
+                            ownerId={session && session.user ? session.user.id : ""}
                         />
                     ) : active === "properties" ? (
                         <PropertyManager
@@ -9062,6 +9235,8 @@ function App() {
                                 onBack={() => openProperties("list")}
                                 onUpdateStatus={handleUpdatePropertyStatus}
                                 onEdit={handleEditProperty}
+                                ownerId={session && session.user ? session.user.id : ""}
+                                pageScope={pageScope}
                             />
                         ) : <PropertyManager lang={lang} initialTab={propertiesTab} properties={properties} onAddProperty={handleAddProperty} onUpdateProperty={handleUpdateProperty} onOpenDetails={handleOpenPropertyDetails} loading={propertiesLoading} error={propertiesError} onReload={() => setPropertiesReloadKey((current) => current + 1)}
                             onTabChange={setPropertiesTab} />
@@ -9069,7 +9244,7 @@ function App() {
                         <MarketingAds
                             lang={lang}
                             properties={properties}
-                            campaigns={campaigns}
+                            campaigns={visibleCampaigns}
                             onSaveCampaign={handleSaveCampaign}
                             onUpdateCampaign={handleUpdateCampaign}
                             onDeleteCampaign={handleDeleteCampaign}
@@ -9088,10 +9263,10 @@ function App() {
                             properties={properties}
                             clients={clients}
                             interestRows={interestRows}
-                            interactions={interactions}
+                            interactions={visibleInteractions}
                             alerts={alerts}
-                            campaigns={campaignRows}
-                            socialPosts={socialPostRows}
+                            campaigns={visibleCampaignRows}
+                            socialPosts={visibleSocialPostRows}
                             onOpenProperty={handleOpenPropertyDetails}
                             loading={propertiesLoading}
                             onOpenClient={openClientDetail}

@@ -11331,3 +11331,68 @@ button.stat-card:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 4px;
 }
+
+/* ===== إدارة الحسابات والصفحات: داتا حقيقية من الحسابات المربوطة ===== */
+.marketing-account-page {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--surface);
+    text-align: start;
+}
+
+    .marketing-account-page > span {
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 600;
+    }
+
+    .marketing-account-page > strong {
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 700;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+button.marketing-account-card {
+    width: 100%;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: border-color .2s ease, box-shadow .25s ease, transform .2s ease, opacity .2s ease;
+}
+
+    button.marketing-account-card.is-connected:hover {
+        border-color: rgba(39, 183, 165, .45);
+    }
+
+    button.marketing-account-card.is-disconnected {
+        opacity: .55;
+    }
+
+        button.marketing-account-card.is-disconnected .marketing-platform-mark {
+            filter: grayscale(1);
+        }
+
+        button.marketing-account-card.is-disconnected:hover {
+            opacity: .8;
+        }
+
+    button.marketing-account-card:active {
+        transform: translateY(1px);
+    }
+
+    button.marketing-account-card:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
+.marketing-accounts-manage {
+    width: 100%;
+    justify-content: center;
+}

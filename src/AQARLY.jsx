@@ -3561,7 +3561,7 @@ function PropertyManager({ lang, properties, onAddProperty, onUpdateProperty, on
     );
 }
 
-function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, ownerId = "", pageScope = null }) {
+function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, ownerId = "", pageScope = null, interactions = [], clients = [], interestRows = null, onOpenClient = null, onOpenAllInteractions = null, onOpenAllClients = null }) {
     const ar = lang === "ar";
     const [status, setStatus] = useState(property.status || "available");
     // أرقام البوستات وتعليقات العملاء بتاعت العقار ده، جاية من فيسبوك
@@ -3736,6 +3736,18 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, owner
     }), { impressions: 0, interactions: 0, comments: 0 });
     const lastSync = postRows.map((post) => post.stats_synced_at).filter(Boolean).sort().pop() || "";
 
+    // تفاعلات العقار ده وعملاؤه: نفس كارتَي الداشبورد بس على بيانات العقار
+    const propertyInteractions = useMemo(
+        () => (interactions || []).filter((row) => String(row.property_id) === String(property.id)),
+        [interactions, property.id],
+    );
+    const propertyClientRows = useMemo(() => {
+        if (interestRows === null) return null;
+        const ids = new Set(propertyInteractions.map((row) => String(row.client_id || "")).filter(Boolean));
+        return interestRows.filter((row) => ids.has(String(row.client_id)));
+    }, [interestRows, propertyInteractions]);
+    const propertyClientSources = useMemo(() => buildClientSources(propertyInteractions), [propertyInteractions]);
+
     return (
         <section className="property-details-screen">
             <button className="property-back-button" onClick={onBack}><Icon name="arrow" size={16} /> {labels.back}</button>
@@ -3845,43 +3857,616 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, owner
                 </article>
                 <article className="property-detail-panel"><h2>{labels.activity}</h2><div className="property-activity-item"><span className="activity-dot" /><div><strong>{labels.created}</strong><small>{(() => { const created = new Date(property.createdAt || property.id); return Number.isFinite(created.getTime()) ? created.toLocaleString(ar ? "ar-EG" : "en-US") : "—"; })()}</small></div></div><p className="property-data-note">{labels.noActivity}</p></article>
             </div>
+            <section className="dashboard-activity-grid">
+                <InteractionsCard
+                    lang={lang}
+                    items={propertyInteractions}
+                    clients={clients}
+                    properties={[{ id: property.id, title: property.title }]}
+                    onOpenClient={onOpenClient}
+                    onOpenAll={onOpenAllInteractions}
+                />
+                <ClientsCard
+                    lang={lang}
+                    rows={propertyClientRows}
+                    sourcesByClient={propertyClientSources}
+                    onOpenClient={onOpenClient}
+                    onOpenAll={onOpenAllClients}
+                />
+            </section>
         </section>
     );
 }
 
-function Dashboard({ lang, setActive, openProperties, properties = [], clients = [], interactions = [], alerts = [], socialPosts = [], onOpenProperty = null, interestRows = null, loading = false, onOpenClient = null }) {
+// ===== كروت التفاعلات والعملاء: كارت واحد مستخدم في الداشبورد وتفاصيل العقار =====
+// الحد الأقصى للتحميل في الصفحات الكاملة، وبنحمّل على دفعات عشان الصفحة ما تتعلقش
+const ALL_PAGE_LIMIT = 500;
+const ALL_PAGE_BATCH = 200;
+
+function formatCount(value, isArabic) {
+    return Number(value || 0).toLocaleString(isArabic ? "ar-EG" : "en-US");
+}
+
+function buildInteractionRows(interactions, clients, properties, isArabic) {
+    const clientById = new Map((clients || []).map((client) => [String(client.id), client]));
+    const propertyById = new Map((properties || []).map((property) => [String(property.id), property]));
+    return (interactions || []).map((interaction, index) => {
+        const client = interaction.client_id ? clientById.get(String(interaction.client_id)) : null;
+        const property = interaction.property_id ? propertyById.get(String(interaction.property_id)) : null;
+        const source = interaction.source === "facebook" || interaction.source === "instagram" ? interaction.source : "";
+        return {
+            id: interaction.id,
+            clientId: interaction.client_id || null,
+            avatarIndex: (index % 3) + 1,
+            name: (client && client.name) || (isArabic ? "عميل" : "Customer"),
+            initials: getInitials((client && client.name) || "", "؟"),
+            propertyTitle: (property && property.title) || "",
+            note: interaction.note || "",
+            source,
+            sourceLabel: source === "instagram" ? (isArabic ? "إنستجرام" : "Instagram") : (isArabic ? "فيسبوك" : "Facebook"),
+            time: formatDateTime(interaction.happened_at, isArabic),
+        };
+    });
+}
+
+// منصة كل عميل من تفاعلاته (فيسبوك / إنستجرام)
+function buildClientSources(interactions) {
+    const map = new Map();
+    (interactions || []).forEach((interaction) => {
+        if (!interaction.client_id) return;
+        if (interaction.source !== "facebook" && interaction.source !== "instagram") return;
+        const key = String(interaction.client_id);
+        if (!map.has(key)) map.set(key, []);
+        if (!map.get(key).includes(interaction.source)) map.get(key).push(interaction.source);
+    });
+    return map;
+}
+
+// بننزل بكارت في وسط الشاشة، بسلاسة إلا لو المستخدم طالب تقليل الحركة، وبننقل الفوكس عليه
+function scrollToNode(node) {
+    if (!node) return;
+    const reduced = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof node.focus === "function") node.focus({ preventScroll: true });
+    node.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+}
+
+function InteractionRow({ item, onOpenClient }) {
+    const clickable = Boolean(onOpenClient && item.clientId);
+    return (
+        <div
+            className={`dashboard-interaction ${clickable ? "is-clickable" : ""}`}
+            role={clickable ? "button" : undefined}
+            tabIndex={clickable ? 0 : undefined}
+            onClick={clickable ? () => onOpenClient(item.clientId) : undefined}
+            onKeyDown={clickable ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpenClient(item.clientId); } } : undefined}
+        >
+            <div className={`dashboard-avatar avatar-${item.avatarIndex}`}>{item.initials}</div>
+            <div className="dashboard-interaction-content">
+                <div className="dashboard-interaction-top">
+                    <strong>{item.name}</strong>
+                    {item.source ? <span className={`platform-chip is-${item.source}`}>{item.sourceLabel}</span> : null}
+                </div>
+                {item.propertyTitle && <small>{item.propertyTitle}</small>}
+                {item.note && <p>“{item.note}”</p>}
+                <time>{item.time}</time>
+            </div>
+        </div>
+    );
+}
+
+function InteractionsCard({ lang, items = [], clients = [], properties = [], onOpenClient = null, onOpenAll = null, cardRef = null }) {
+    const isArabic = lang === "ar";
+    // مطوي = ٣ صفوف، مفتوح = ٦، وزرار واحد بس بيظهر في المرة
+    const [expanded, setExpanded] = useState(false);
+    const rows = useMemo(() => buildInteractionRows(items, clients, properties, isArabic), [items, clients, properties, isArabic]);
+    const shown = rows.slice(0, expanded ? 6 : 3);
+    const canExpand = rows.length > 3;
+
+    return (
+        <article className="panel interactions-panel scroll-target" ref={cardRef} tabIndex={-1}>
+            <div className="panel-heading">
+                <div>
+                    <div className="panel-kicker">{isArabic ? "تفاعلات العملاء" : "CUSTOMER INTERACTIONS"}</div>
+                    <h2>{isArabic ? "أحدث التفاعلات والتعليقات" : "Latest interactions"}</h2>
+                    <p>{isArabic ? "تابع ما يقوله الناس على عقاراتك" : "See what people are saying about your properties"}</p>
+                </div>
+            </div>
+            {shown.length === 0 ? (
+                <div className="property-empty compact">
+                    <Icon name="message-circle" size={22} />
+                    <p>{isArabic
+                        ? "لسه مفيش تفاعلات. التفاعلات بتوصل لما تربط حساباتك وتنشر، أو لما تضيف عميل بنفسك."
+                        : "No interactions yet. They arrive once you connect your accounts and publish, or when you add a customer yourself."}</p>
+                </div>
+            ) : (
+                <div className="dashboard-interaction-list">
+                    {shown.map((item) => (
+                        <InteractionRow key={item.id} item={item} onOpenClient={onOpenClient} />
+                    ))}
+                </div>
+            )}
+            <div className="panel-card-actions">
+                {canExpand ? (
+                    <button type="button" className="view-all-button card-more-button" onClick={() => setExpanded((current) => !current)}>
+                        {expanded ? (isArabic ? "عرض أقل" : "Show less") : (isArabic ? "عرض المزيد" : "Show more")}
+                    </button>
+                ) : null}
+                {onOpenAll ? (
+                    <button type="button" className="marketing-primary-button card-primary-wide" onClick={onOpenAll}>
+                        <span>{isArabic ? "كل التفاعلات" : "All interactions"}</span>
+                        <Icon name="arrow" size={15} />
+                    </button>
+                ) : null}
+            </div>
+        </article>
+    );
+}
+
+function LeadTableRow({ row, index, isArabic, sources = [], onOpenClient = null }) {
+    const clickable = Boolean(onOpenClient && row.client_id);
+    const score = Number(row.score) || 0;
+    return (
+        <div
+            className={`lead-table-row ${clickable ? "is-clickable" : ""}`}
+            style={{ animationDelay: `${index * 55}ms` }}
+            role={clickable ? "button" : undefined}
+            tabIndex={clickable ? 0 : undefined}
+            onClick={clickable ? () => onOpenClient(row.client_id) : undefined}
+            onKeyDown={clickable ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpenClient(row.client_id); } } : undefined}
+        >
+            <div className="lead-name-cell">
+                <div className={`lead-avatar avatar-${(index % 5) + 1}`}>
+                    {getInitials(row.name || "", "؟")}
+                </div>
+                <strong>{row.name || (isArabic ? "عميل" : "Customer")}</strong>
+            </div>
+
+            <div className="lead-property-cell">
+                <span>{row.last_property_title || (isArabic ? "بدون عقار محدد" : "No property yet")}</span>
+                <small>{isArabic
+                    ? `${formatCount(row.interactions_count, true)} تفاعل`
+                    : `${formatCount(row.interactions_count, false)} interactions`}</small>
+                {sources.length > 0 && (
+                    <div className="lead-platform-chips">
+                        {sources.map((source) => (
+                            <span className={`platform-chip is-${source}`} key={`${row.client_id}-${source}`}>
+                                {source === "instagram" ? (isArabic ? "إنستجرام" : "Instagram") : (isArabic ? "فيسبوك" : "Facebook")}
+                            </span>
+                        ))}
+                    </div>
+                )}
+            </div>
+
+            <div className="lead-score-cell">
+                <div className="score-track">
+                    <span style={{ width: `${Math.max(4, Math.min(100, score))}%` }} />
+                </div>
+                <strong>{formatCount(score, isArabic)}</strong>
+            </div>
+
+            <div>
+                <span className={`lead-status status-${row.band || "cool"}`}>
+                    {row.band === "hot"
+                        ? (isArabic ? "مهتم جدًا" : "Hot")
+                        : row.band === "warm"
+                            ? (isArabic ? "مهتم" : "Warm")
+                            : (isArabic ? "اهتمام مبدئي" : "Cool")}
+                </span>
+            </div>
+        </div>
+    );
+}
+
+// صف العميل في صفحة «كل العملاء»: أفاتار + اسم + درجة الاهتمام + التصنيف
+function AllClientRow({ row, index, isArabic, onOpenClient = null }) {
+    const clickable = Boolean(onOpenClient && row.client_id);
+    const score = Number(row.score) || 0;
+    return (
+        <div
+            className={`all-client-row ${clickable ? "is-clickable" : ""}`}
+            style={{ animationDelay: `${index * 40}ms` }}
+            role={clickable ? "button" : undefined}
+            tabIndex={clickable ? 0 : undefined}
+            onClick={clickable ? () => onOpenClient(row.client_id) : undefined}
+            onKeyDown={clickable ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpenClient(row.client_id); } } : undefined}
+        >
+            <div className={`lead-avatar avatar-${(index % 5) + 1}`}>
+                {getInitials(row.name || "", "؟")}
+            </div>
+            <div className="all-client-copy">
+                <strong>{row.name || (isArabic ? "عميل" : "Customer")}</strong>
+                <small>{isArabic
+                    ? `${formatCount(row.interactions_count, true)} تفاعل`
+                    : `${formatCount(row.interactions_count, false)} interactions`}</small>
+            </div>
+            <div className="all-client-score">
+                <div className="score-track">
+                    <span style={{ width: `${Math.max(4, Math.min(100, score))}%` }} />
+                </div>
+                <strong>{formatCount(score, isArabic)}</strong>
+            </div>
+            <span className={`lead-status status-${row.band || "cool"}`}>
+                {row.band === "hot"
+                    ? (isArabic ? "مهتم جدًا" : "Hot")
+                    : row.band === "warm"
+                        ? (isArabic ? "مهتم" : "Warm")
+                        : (isArabic ? "اهتمام مبدئي" : "Cool")}
+            </span>
+        </div>
+    );
+}
+
+function ClientsCard({ lang, rows = null, sourcesByClient = null, onOpenClient = null, onOpenAll = null, cardRef = null }) {
+    const isArabic = lang === "ar";
+    const [expanded, setExpanded] = useState(false);
+    const allRows = rows || [];
+    const shown = allRows.slice(0, expanded ? 6 : 3);
+    const canExpand = allRows.length > 3;
+
+    return (
+        <article className="panel latest-panel top-customers-panel scroll-target" ref={cardRef} tabIndex={-1}>
+            <div className="panel-heading">
+                <div>
+                    <div className="panel-kicker">{isArabic ? "تصنيف العملاء" : "CUSTOMER RANKING"}</div>
+                    <h2>{isArabic ? "أهم العملاء" : "Top customers"}</h2>
+                    <p>{isArabic ? "مرتبين بدرجة الاهتمام من تفاعلاتهم الحقيقية" : "Ranked by interest score from their real interactions"}</p>
+                </div>
+            </div>
+
+            {rows === null ? (
+                <div className="property-empty compact">
+                    <Icon name="users" size={22} />
+                    <p>{isArabic ? "ترتيب العملاء لسه مش متفعّل على السيرفر." : "Customer ranking is not enabled on the server yet."}</p>
+                </div>
+            ) : shown.length === 0 ? (
+                <div className="property-empty compact">
+                    <Icon name="users" size={22} />
+                    <p>{isArabic
+                        ? "لسه مفيش عملاء على حسابك. أول ما حد يتفاعل مع بوستات صفحتك هيتحول لعميل ويظهر هنا بدرجة اهتمامه."
+                        : "No customers yet. When someone interacts with your Page posts they become a customer and show up here with their interest score."}</p>
+                </div>
+            ) : (
+                <div className="lead-table">
+                    <div className="lead-table-head">
+                        <span>{isArabic ? "العميل" : "Customer"}</span>
+                        <span>{isArabic ? "آخر اهتمام" : "Last interest"}</span>
+                        <span>{isArabic ? "درجة الاهتمام" : "Interest score"}</span>
+                        <span>{isArabic ? "التصنيف" : "Band"}</span>
+                    </div>
+                    {shown.map((row, index) => (
+                        <LeadTableRow
+                            key={row.client_id}
+                            row={row}
+                            index={index}
+                            isArabic={isArabic}
+                            sources={(sourcesByClient && sourcesByClient.get(String(row.client_id))) || []}
+                            onOpenClient={onOpenClient}
+                        />
+                    ))}
+                </div>
+            )}
+
+            <div className="panel-card-actions">
+                {canExpand ? (
+                    <button type="button" className="view-all-button card-more-button" onClick={() => setExpanded((current) => !current)}>
+                        {expanded ? (isArabic ? "عرض أقل" : "Show less") : (isArabic ? "عرض المزيد" : "Show more")}
+                    </button>
+                ) : null}
+                {onOpenAll ? (
+                    <button type="button" className="marketing-primary-button card-primary-wide" onClick={onOpenAll}>
+                        <span>{isArabic ? "عرض كل العملاء" : "All customers"}</span>
+                        <Icon name="arrow" size={15} />
+                    </button>
+                ) : null}
+            </div>
+        </article>
+    );
+}
+
+// ===== الصفحة الكاملة: كل التفاعلات / كل العملاء =====
+function AllScreenHeader({ title, subtitle, count, isArabic, loading, onBack }) {
+    return (
+        <div className="all-screen-head">
+            <button type="button" className="property-back-button screen-back-button" onClick={onBack} aria-label={isArabic ? "رجوع" : "Back"}>
+                <Icon name="arrow" size={16} />
+            </button>
+            <div className="screen-title-block">
+                <h1>{title}</h1>
+                <p>{subtitle}</p>
+            </div>
+            {loading ? null : <span className="screen-count">{formatCount(count, isArabic)}</span>}
+        </div>
+    );
+}
+
+function PeriodFilter({ value, onChange, isArabic }) {
+    const options = [
+        { id: "7", label: isArabic ? "آخر ٧ أيام" : "Last 7 days" },
+        { id: "30", label: isArabic ? "آخر ٣٠ يوم" : "Last 30 days" },
+        { id: "90", label: isArabic ? "آخر ٩٠ يوم" : "Last 90 days" },
+    ];
+    return (
+        <div className="filter-row">
+            {options.map((option) => (
+                <button
+                    type="button"
+                    key={option.id}
+                    className={`filter-chip ${value === option.id ? "is-active" : ""}`}
+                    aria-pressed={value === option.id}
+                    onClick={() => onChange(option.id)}
+                >
+                    {option.label}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+// بنقرأ على دفعات لحد ٥٠٠ صف، عشان الليستة الكبيرة ما تعلقش الشاشة
+async function loadRowsInBatches(queryForRange) {
+    let collected = [];
+    for (let from = 0; from < ALL_PAGE_LIMIT; from += ALL_PAGE_BATCH) {
+        const to = Math.min(from + ALL_PAGE_BATCH, ALL_PAGE_LIMIT) - 1;
+        const result = await queryForRange(from, to);
+        if (result.error) return { rows: collected, error: result.error };
+        const batch = Array.isArray(result.data) ? result.data : [];
+        collected = collected.concat(batch);
+        if (batch.length < ALL_PAGE_BATCH) break;
+    }
+    return { rows: collected, error: null };
+}
+
+function AllInteractionsPage({ lang, ownerId = "", pageScope = null, clients = [], properties = [], onBack, onOpenClient = null }) {
     const isArabic = lang === "ar";
     const [period, setPeriod] = useState("30");
-    const [focusedStat, setFocusedStat] = useState(null);
+    const [rows, setRows] = useState([]);
+    const [loadedKey, setLoadedKey] = useState("");
+    const [failedKey, setFailedKey] = useState("");
+    const [reloadKey, setReloadKey] = useState(0);
+    const requestKey = `${ownerId}|${period}|${reloadKey}`;
+    const loading = Boolean(ownerId) && loadedKey !== requestKey;
+    const failed = failedKey === requestKey;
 
     useEffect(() => {
-        if (focusedStat === null) return undefined;
-        document.body.classList.add("stat-focus-active");
-        const close = () => setFocusedStat(null);
-        const handleOutside = (event) => {
-            if (!event.target.closest(".stat-card-focused")) close();
+        if (!ownerId) return undefined;
+
+        let alive = true;
+        const since = new Date(Date.now() - Number(period) * 24 * 60 * 60 * 1000).toISOString();
+
+        loadRowsInBatches((from, to) => supabase
+            .from("interactions")
+            .select("*")
+            .eq("owner_id", ownerId)
+            .gte("happened_at", since)
+            .order("happened_at", { ascending: false })
+            .range(from, to)
+        ).then((result) => {
+            if (!alive) return;
+            setRows(result.rows);
+            setFailedKey(result.error ? requestKey : "");
+            setLoadedKey(requestKey);
+        });
+
+        return () => { alive = false; };
+    }, [ownerId, period, reloadKey, requestKey]);
+
+    // صفحة اتفصلت من «ربط الحسابات»؟ تفاعلاتها ما تظهرش
+    const visibleRows = useMemo(() => rows.filter((row) => {
+        if (!pageScope || !pageScope.ready) return true;
+        return pageScope.pageLinked(row.page_name) && pageScope.accountLinked(row.account_id);
+    }), [rows, pageScope]);
+
+    const displayRows = useMemo(() => buildInteractionRows(visibleRows, clients, properties, isArabic), [visibleRows, clients, properties, isArabic]);
+
+    return (
+        <section className="all-screen">
+            <AllScreenHeader
+                title={isArabic ? "كل التفاعلات" : "All interactions"}
+                subtitle={isArabic ? "كل تعليقات وتفاعلات عملائك في مكان واحد" : "Every comment and interaction across your properties"}
+                count={displayRows.length}
+                isArabic={isArabic}
+                loading={loading}
+                onBack={onBack}
+            />
+            <PeriodFilter value={period} onChange={setPeriod} isArabic={isArabic} />
+
+            {failed ? (
+                <article className="panel all-list-panel">
+                    <div className="property-empty compact">
+                        <Icon name="message-circle" size={22} />
+                        <p>{isArabic ? "مش قادرين نجيب التفاعلات دلوقتي. جرّب تاني." : "We could not load the interactions right now. Try again."}</p>
+                        <button type="button" className="view-all-button card-more-button" onClick={() => setReloadKey((current) => current + 1)}>
+                            {isArabic ? "جرّب تاني" : "Try again"}
+                        </button>
+                    </div>
+                </article>
+            ) : loading ? (
+                <article className="panel all-list-panel">
+                    <div className="property-empty compact">
+                        <Icon name="message-circle" size={22} />
+                        <p>{isArabic ? "بنجهّز التفاعلات..." : "Loading the interactions..."}</p>
+                    </div>
+                </article>
+            ) : displayRows.length === 0 ? (
+                <article className="panel all-list-panel">
+                    <div className="property-empty compact">
+                        <Icon name="message-circle" size={22} />
+                        <p>{isArabic ? "مفيش تفاعلات في الفترة دي." : "No interactions in this period."}</p>
+                    </div>
+                </article>
+            ) : (
+                <article className="panel all-list-panel">
+                    <div className="dashboard-interaction-list">
+                        {displayRows.map((item) => (
+                            <InteractionRow key={item.id} item={item} onOpenClient={onOpenClient} />
+                        ))}
+                    </div>
+                </article>
+            )}
+        </section>
+    );
+}
+
+function AllClientsPage({ lang, ownerId = "", pageScope = null, onBack, onOpenClient = null }) {
+    const isArabic = lang === "ar";
+    const [period, setPeriod] = useState("30");
+    const [rows, setRows] = useState([]);
+    const [loadedKey, setLoadedKey] = useState("");
+    const [failedKey, setFailedKey] = useState("");
+    const [reloadKey, setReloadKey] = useState(0);
+    const requestKey = `${ownerId}|${period}|${reloadKey}`;
+    const loading = Boolean(ownerId) && loadedKey !== requestKey;
+    const failed = failedKey === requestKey;
+
+    useEffect(() => {
+        if (!ownerId) return undefined;
+
+        let alive = true;
+        const since = new Date(Date.now() - Number(period) * 24 * 60 * 60 * 1000).toISOString();
+
+        const loadPage = async () => {
+            // تفاعلات الفترة: منها بنعرف مين تفاعل وامتى، ومنها شيب المنصة
+            const interactionsResult = await loadRowsInBatches((from, to) => supabase
+                .from("interactions")
+                .select("id, client_id, source, happened_at, page_name, account_id")
+                .eq("owner_id", ownerId)
+                .gte("happened_at", since)
+                .order("happened_at", { ascending: false })
+                .range(from, to));
+
+            const rankingResult = await loadRowsInBatches((from, to) => supabase
+                .from("client_interest")
+                .select("*")
+                .eq("owner_id", ownerId)
+                .order("score", { ascending: false })
+                .range(from, to));
+
+            return {
+                interactions: interactionsResult.rows,
+                ranking: rankingResult.rows,
+                error: interactionsResult.error || rankingResult.error,
+            };
         };
-        const handleKey = (event) => {
-            if (event.key === "Escape") close();
-        };
-        document.addEventListener("mousedown", handleOutside);
-        document.addEventListener("keydown", handleKey);
-        return () => {
-            document.body.classList.remove("stat-focus-active");
-            document.removeEventListener("mousedown", handleOutside);
-            document.removeEventListener("keydown", handleKey);
-        };
-    }, [focusedStat]);
+
+        loadPage().then((result) => {
+            if (!alive) return;
+            const pageAllows = (row) => (!pageScope || !pageScope.ready ? true : (pageScope.pageLinked(row.page_name) && pageScope.accountLinked(row.account_id)));
+            const liveInteractions = result.interactions.filter(pageAllows);
+
+            const lastSeen = new Map();
+            liveInteractions.forEach((row) => {
+                if (!row.client_id) return;
+                const key = String(row.client_id);
+                const time = new Date(row.happened_at || 0).getTime();
+                if (!Number.isFinite(time) || time <= 0) return;
+                if (!lastSeen.has(key) || lastSeen.get(key) < time) lastSeen.set(key, time);
+            });
+
+            const cutoff = Date.now() - Number(period) * 24 * 60 * 60 * 1000;
+            const sourcesByClient = buildClientSources(liveInteractions);
+            const liveRows = result.ranking.filter((row) => {
+                const stamp = row.last_interest_at || row.last_interaction_at || "";
+                const time = stamp ? new Date(stamp).getTime() : (lastSeen.get(String(row.client_id)) || 0);
+                return Number.isFinite(time) && time >= cutoff;
+            });
+
+            setRows(liveRows.map((row) => ({ row, sources: sourcesByClient.get(String(row.client_id)) || [] })));
+            setFailedKey(result.error ? requestKey : "");
+            setLoadedKey(requestKey);
+        });
+
+        return () => { alive = false; };
+    }, [ownerId, period, pageScope, reloadKey, requestKey]);
+
+    return (
+        <section className="all-screen">
+            <AllScreenHeader
+                title={isArabic ? "كل العملاء" : "All customers"}
+                subtitle={isArabic ? "كل عميل على حسابك ودرجة اهتمامه" : "Every customer on your account and their interest score"}
+                count={rows.length}
+                isArabic={isArabic}
+                loading={loading}
+                onBack={onBack}
+            />
+            <PeriodFilter value={period} onChange={setPeriod} isArabic={isArabic} />
+
+            {failed ? (
+                <article className="panel all-list-panel">
+                    <div className="property-empty compact">
+                        <Icon name="users" size={22} />
+                        <p>{isArabic ? "مش قادرين نجيب العملاء دلوقتي. جرّب تاني." : "We could not load the customers right now. Try again."}</p>
+                        <button type="button" className="view-all-button card-more-button" onClick={() => setReloadKey((current) => current + 1)}>
+                            {isArabic ? "جرّب تاني" : "Try again"}
+                        </button>
+                    </div>
+                </article>
+            ) : loading ? (
+                <article className="panel all-list-panel">
+                    <div className="property-empty compact">
+                        <Icon name="users" size={22} />
+                        <p>{isArabic ? "بنجهّز العملاء..." : "Loading the customers..."}</p>
+                    </div>
+                </article>
+            ) : rows.length === 0 ? (
+                <article className="panel all-list-panel">
+                    <div className="property-empty compact">
+                        <Icon name="users" size={22} />
+                        <p>{isArabic ? "مفيش عملاء في الفترة دي." : "No customers in this period."}</p>
+                    </div>
+                </article>
+            ) : (
+                <article className="panel all-list-panel">
+                    {rows.map((item, index) => (
+                        <AllClientRow
+                            key={item.row.client_id}
+                            row={item.row}
+                            index={index}
+                            isArabic={isArabic}
+                            onOpenClient={onOpenClient}
+                        />
+                    ))}
+                </article>
+            )}
+        </section>
+    );
+}
+
+function Dashboard({ lang, setActive, openProperties, properties = [], clients = [], interactions = [], alerts = [], socialPosts = [], onOpenProperty = null, interestRows = null, loading = false, onOpenClient = null, onOpenAllInteractions = null, onOpenAllClients = null, onOpenMarketing = null, ownerId = "" }) {
+    const isArabic = lang === "ar";
+    const [period, setPeriod] = useState("30");
+    // عدد التفاعلات في الفترة: بنعدّه من السيرفر عشان الرقم يبقى دقيق مهما كان عددهم
+    const [periodCount, setPeriodCount] = useState(null);
+    // مراجع الكارتين اللي كروت الإحصائيات بتنزل عندهم
+    const interactionsCardRef = useRef(null);
+    const clientsCardRef = useRef(null);
 
     const periodDays = Number(period);
     // eslint-disable-next-line react-hooks/purity -- rolling window is meant to be recomputed on every render
     const since = Date.now() - periodDays * 24 * 60 * 60 * 1000;
+
+    useEffect(() => {
+        if (!ownerId || !SUPABASE_READY || !supabase) return undefined;
+
+        let alive = true;
+        const sinceIso = new Date(Date.now() - periodDays * 24 * 60 * 60 * 1000).toISOString();
+
+        supabase
+            .from("interactions")
+            .select("id", { count: "exact", head: true })
+            .eq("owner_id", ownerId)
+            .gte("happened_at", sinceIso)
+            .then((result) => {
+                if (!alive) return;
+                setPeriodCount(result && !result.error && typeof result.count === "number" ? result.count : null);
+            });
+
+        return () => { alive = false; };
+    }, [ownerId, periodDays]);
     const isNew = (value) => {
         const time = new Date(value || 0).getTime();
         return Number.isFinite(time) && time >= since;
     };
 
-    const clientById = new Map(clients.map((client) => [client.id, client]));
     const propertyById = new Map(properties.map((property) => [property.id, property]));
 
     // منصة كل عميل: من تفاعلاته (فيسبوك / إنستجرام)
@@ -3895,12 +4480,8 @@ function Dashboard({ lang, setActive, openProperties, properties = [], clients =
     });
 
     const availableProperties = properties.filter((property) => (property.status || "available") === "available").length;
-    const newProperties = properties.filter((property) => isNew(property.createdAt)).length;
+    const periodInteractions = interactions.filter((interaction) => isNew(interaction.happened_at)).length;
     const newClients = clients.filter((client) => isNew(client.created_at)).length;
-    const pricedProperties = properties.filter((property) => property.transactionType !== "rent" && Number(property.priceValue) > 0);
-    const averagePrice = pricedProperties.length
-        ? Math.round(pricedProperties.reduce((total, property) => total + Number(property.priceValue), 0) / pricedProperties.length)
-        : 0;
 
     // أداء البوستات: الأرقام جاية من فيسبوك ومحفوظة في social_posts
     const postDateText = (value) => {
@@ -3980,6 +4561,24 @@ function Dashboard({ lang, setActive, openProperties, properties = [], clients =
         ? { available: "متاح", reserved: "محجوز", sold: "تم البيع", rented: "مؤجر" }
         : { available: "Available", reserved: "Reserved", sold: "Sold", rented: "Rented" };
 
+    // كل كارت إحصائي بيعمل حاجة: تنقّل أو نزول لكارت في نفس الصفحة
+    const handleStatClick = (id) => {
+        if (id === "properties") {
+            if (openProperties) openProperties("list");
+            else setActive("properties");
+            return;
+        }
+        if (id === "interactions") {
+            scrollToNode(interactionsCardRef.current);
+            return;
+        }
+        if (id === "customers") {
+            scrollToNode(clientsCardRef.current);
+            return;
+        }
+        if (id === "posts" && onOpenMarketing) onOpenMarketing();
+    };
+
     const stats = [
         {
             title: isArabic ? "عقاراتي" : "My properties",
@@ -3988,14 +4587,16 @@ function Dashboard({ lang, setActive, openProperties, properties = [], clients =
             icon: "building",
             tone: "emerald",
             caption: isArabic ? "إجمالي العقارات المسجلة على حسابك" : "All properties on your account",
+            id: "properties",
         },
         {
-            title: isArabic ? "عقارات جديدة" : "New properties",
-            value: numberText(newProperties),
-            change: isArabic ? `آخر ${countText(periodDays)} يوم` : `Last ${countText(periodDays)} days`,
-            icon: "plus",
+            title: isArabic ? "التفاعلات" : "Interactions",
+            value: numberText(periodCount === null ? periodInteractions : periodCount),
+            change: isArabic ? `خلال آخر ${countText(periodDays)} يوم` : `Last ${countText(periodDays)} days`,
+            icon: "message-circle",
             tone: "blue",
-            caption: isArabic ? "خلال الفترة المحددة" : "Within the selected period",
+            caption: isArabic ? "تفاعلات وتفاعلات عملائك خلال الفترة" : "Customer interactions within the period",
+            id: "interactions",
         },
         {
             title: isArabic ? "العملاء" : "Customers",
@@ -4004,34 +4605,20 @@ function Dashboard({ lang, setActive, openProperties, properties = [], clients =
             icon: "users",
             tone: "violet",
             caption: isArabic ? "العملاء المسجلين على حسابك" : "Customers on your account",
+            id: "customers",
         },
         {
-            title: isArabic ? "متوسط سعر البيع" : "Average sale price",
-            value: loading ? "…" : (pricedProperties.length ? compactPrice(averagePrice) : "—"),
-            change: isArabic ? `من ${countText(pricedProperties.length)} عقار` : `From ${countText(pricedProperties.length)} properties`,
-            icon: "trend",
+            title: isArabic ? "البوستات المنشورة" : "Published posts",
+            value: numberText(allPosts.length),
+            change: isArabic ? `${numberText(postTotals.impressions)} مشاهدة` : `${numberText(postTotals.impressions)} views`,
+            icon: "megaphone",
             tone: "amber",
-            caption: isArabic ? "متوسط أسعار عقارات البيع عندك" : "Average asking price of your sale properties",
+            caption: isArabic ? "البوستات الحية على صفحاتك ومجموع مشاهداتها" : "Live posts on your pages and their total views",
+            id: "posts",
         },
     ];
 
     const topProperties = properties.slice(0, 3);
-
-    const interactionRows = interactions.slice(0, 4).map((interaction, index) => {
-        const client = clientById.get(interaction.client_id);
-        const property = propertyById.get(interaction.property_id);
-        return {
-            id: interaction.id,
-            clientId: interaction.client_id || null,
-            avatarIndex: (index % 3) + 1,
-            name: (client && client.name) || (isArabic ? "عميل" : "Customer"),
-            initials: getInitials((client && client.name) || "", "؟"),
-            propertyTitle: (property && property.title) || "",
-            note: interaction.note || "",
-            source: interaction.source || "",
-            time: formatDateTime(interaction.happened_at, isArabic),
-        };
-    });
 
     const alertRows = alerts.slice(0, 4).map((alert) => ({
         id: alert.id,
@@ -4082,14 +4669,12 @@ function Dashboard({ lang, setActive, openProperties, properties = [], clients =
 
             <section className="stats-grid dashboard-stats-grid">
                 {stats.map((stat, index) => (
-                    <article
-                        className={`stat-card ${focusedStat === stat.title ? "stat-card-focused" : ""}`}
+                    <button
+                        type="button"
+                        className="stat-card"
                         key={stat.title}
                         style={{ animationDelay: `${index * 70}ms` }}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => setFocusedStat((current) => (current === stat.title ? null : stat.title))}
-                        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setFocusedStat((current) => (current === stat.title ? null : stat.title)); } }}
+                        onClick={() => handleStatClick(stat.id)}
                     >
                         <div className={`stat-icon stat-${stat.tone}`}><Icon name={stat.icon} size={20} /></div>
                         <div className="stat-info">
@@ -4101,7 +4686,7 @@ function Dashboard({ lang, setActive, openProperties, properties = [], clients =
                             <small className="stat-caption">{stat.caption}</small>
                         </div>
                         <div className={`stat-glow glow-${stat.tone}`} />
-                    </article>
+                    </button>
                 ))}
             </section>
 
@@ -4227,132 +4812,24 @@ function Dashboard({ lang, setActive, openProperties, properties = [], clients =
             </section>
 
             <section className="dashboard-activity-grid">
-                <article className="panel interactions-panel">
-                    <div className="panel-heading">
-                        <div>
-                            <div className="panel-kicker">{isArabic ? "تفاعلات العملاء" : "CUSTOMER INTERACTIONS"}</div>
-                            <h2>{isArabic ? "أحدث التفاعلات والتعليقات" : "Latest interactions"}</h2>
-                            <p>{isArabic ? "تابع ما يقوله الناس على عقاراتك" : "See what people are saying about your properties"}</p>
-                        </div>
-                    </div>
-                    {interactionRows.length === 0 ? (
-                        <div className="property-empty compact">
-                            <Icon name="message-circle" size={22} />
-                            <p>{isArabic
-                                ? "لسه مفيش تفاعلات. التفاعلات بتوصل لما تربط حساباتك وتنشر، أو لما تضيف عميل بنفسك."
-                                : "No interactions yet. They arrive once you connect your accounts and publish, or when you add a customer yourself."}</p>
-                        </div>
-                    ) : (
-                        <div className="dashboard-interaction-list">
-                            {interactionRows.map((item) => (
-                                <div
-                                    className={`dashboard-interaction ${onOpenClient && item.clientId ? "is-clickable" : ""}`}
-                                    key={item.id}
-                                    role={onOpenClient && item.clientId ? "button" : undefined}
-                                    tabIndex={onOpenClient && item.clientId ? 0 : undefined}
-                                    onClick={onOpenClient && item.clientId ? () => onOpenClient(item.clientId) : undefined}
-                                    onKeyDown={onOpenClient && item.clientId ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpenClient(item.clientId); } } : undefined}
-                                >
-                                    <div className={`dashboard-avatar avatar-${item.avatarIndex}`}>{item.initials}</div>
-                                    <div className="dashboard-interaction-content">
-                                        <div className="dashboard-interaction-top">
-                                            <strong>{item.name}</strong>
-                                            {knownSource(item.source) ? <span className={`platform-chip is-${item.source}`}>{platformText(item.source)}</span> : null}
-                                        </div>
-                                        {item.propertyTitle && <small>{item.propertyTitle}</small>}
-                                        {item.note && <p>“{item.note}”</p>}
-                                        <time>{item.time}</time>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </article>
+                <InteractionsCard
+                    lang={lang}
+                    items={interactions}
+                    clients={clients}
+                    properties={properties}
+                    onOpenClient={onOpenClient}
+                    onOpenAll={onOpenAllInteractions}
+                    cardRef={interactionsCardRef}
+                />
 
-                <article className="panel latest-panel top-customers-panel">
-                    <div className="panel-heading">
-                        <div>
-                            <div className="panel-kicker">{isArabic ? "تصنيف العملاء" : "CUSTOMER RANKING"}</div>
-                            <h2>{isArabic ? "أهم العملاء" : "Top customers"}</h2>
-                            <p>{isArabic ? "مرتبين بدرجة الاهتمام من تفاعلاتهم الحقيقية" : "Ranked by interest score from their real interactions"}</p>
-                        </div>
-                    </div>
-
-                    {interestRows === null ? (
-                        <div className="property-empty compact">
-                            <Icon name="users" size={22} />
-                            <p>{loading
-                                ? (isArabic ? "بنجهّز ترتيب العملاء..." : "Preparing your customer ranking...")
-                                : (isArabic ? "ترتيب العملاء لسه مش متفعّل على السيرفر." : "Customer ranking is not enabled on the server yet.")}</p>
-                        </div>
-                    ) : interestRows.length === 0 ? (
-                        <div className="property-empty compact">
-                            <Icon name="users" size={22} />
-                            <p>{isArabic
-                                ? "لسه مفيش عملاء على حسابك. أول ما حد يتفاعل مع بوستات صفحتك هيتحول لعميل ويظهر هنا بدرجة اهتمامه."
-                                : "No customers yet. When someone interacts with your Page posts they become a customer and show up here with their interest score."}</p>
-                        </div>
-                    ) : (
-                        <div className="lead-table">
-                            <div className="lead-table-head">
-                                <span>{isArabic ? "العميل" : "Customer"}</span>
-                                <span>{isArabic ? "آخر اهتمام" : "Last interest"}</span>
-                                <span>{isArabic ? "درجة الاهتمام" : "Interest score"}</span>
-                                <span>{isArabic ? "التصنيف" : "Band"}</span>
-                            </div>
-
-                            {interestRows.map((row, index) => (
-                                <div
-                                    className={`lead-table-row ${onOpenClient && row.client_id ? "is-clickable" : ""}`}
-                                    key={row.client_id}
-                                    style={{ animationDelay: `${index * 55}ms` }}
-                                    role={onOpenClient && row.client_id ? "button" : undefined}
-                                    tabIndex={onOpenClient && row.client_id ? 0 : undefined}
-                                    onClick={onOpenClient && row.client_id ? () => onOpenClient(row.client_id) : undefined}
-                                    onKeyDown={onOpenClient && row.client_id ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpenClient(row.client_id); } } : undefined}
-                                >
-                                    <div className="lead-name-cell">
-                                        <div className={`lead-avatar avatar-${(index % 5) + 1}`}>
-                                            {getInitials(row.name || "", "؟")}
-                                        </div>
-                                        <strong>{row.name || (isArabic ? "عميل" : "Customer")}</strong>
-                                    </div>
-
-                                    <div className="lead-property-cell">
-                                        <span>{row.last_property_title || (isArabic ? "بدون عقار محدد" : "No property yet")}</span>
-                                        <small>{isArabic
-                                            ? `${countText(row.interactions_count)} تفاعل`
-                                            : `${countText(row.interactions_count)} interactions`}</small>
-                                        {(clientSources.get(String(row.client_id)) || []).length > 0 && (
-                                            <div className="lead-platform-chips">
-                                                {(clientSources.get(String(row.client_id)) || []).map((source) => (
-                                                    <span className={`platform-chip is-${source}`} key={`${row.client_id}-${source}`}>{platformText(source)}</span>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    <div className="lead-score-cell">
-                                        <div className="score-track">
-                                            <span style={{ width: `${Math.max(4, Math.min(100, Number(row.score) || 0))}%` }} />
-                                        </div>
-                                        <strong>{countText(row.score)}</strong>
-                                    </div>
-
-                                    <div>
-                                        <span className={`lead-status status-${row.band || "cool"}`}>
-                                            {row.band === "hot"
-                                                ? (isArabic ? "مهتم جدًا" : "Hot")
-                                                : row.band === "warm"
-                                                    ? (isArabic ? "مهتم" : "Warm")
-                                                    : (isArabic ? "اهتمام مبدئي" : "Cool")}
-                                        </span>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </article>
+                <ClientsCard
+                    lang={lang}
+                    rows={interestRows}
+                    sourcesByClient={clientSources}
+                    onOpenClient={onOpenClient}
+                    onOpenAll={onOpenAllClients}
+                    cardRef={clientsCardRef}
+                />
             </section>
 
             <section className="panel dashboard-alerts-panel">
@@ -4689,7 +5166,7 @@ const readMarketingDraft = () => {
     }
 };
 
-function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCampaign, onDeleteCampaign, onGoToProperties, facebookPage = null, instagramAccount = null, onPublishPost = null, onUpdatePost = null, onDeletePost = null }) {
+function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCampaign, onDeleteCampaign, onGoToProperties, facebookPage = null, instagramAccount = null, onPublishPost = null, onUpdatePost = null, onDeletePost = null, openSection = "", onSectionConsumed = null }) {
     const ar = lang === "ar";
     const [draftSnapshot] = useState(() => readMarketingDraft());
     const [selectedPropertyId, setSelectedPropertyId] = useState(() => String(draftSnapshot.propertyId || properties[0]?.id || ""));
@@ -4700,7 +5177,17 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
     const [approved, setApproved] = useState(() => Boolean(draftSnapshot.approved));
     const [generated, setGenerated] = useState(() => typeof draftSnapshot.generated === "boolean" ? draftSnapshot.generated : Boolean(properties[0]));
     const [notice, setNotice] = useState("");
-    const [mobileTab, setMobileTab] = useState(() => draftSnapshot.mobileTab || "builder");
+    const [mobileTab, setMobileTab] = useState(() => (openSection ? openSection : (draftSnapshot.mobileTab || "builder")));
+    // لما نيجي من كارت «البوستات المنشورة»: ننزل على سكشن الإعلانات نفسه
+    const campaignsRef = useRef(null);
+    useEffect(() => {
+        if (openSection !== "campaigns") return undefined;
+        const timer = window.setTimeout(() => {
+            scrollToNode(campaignsRef.current);
+            if (onSectionConsumed) onSectionConsumed();
+        }, 80);
+        return () => window.clearTimeout(timer);
+    }, [openSection, onSectionConsumed]);
     const [editingCampaignId, setEditingCampaignId] = useState(() => draftSnapshot.editingCampaignId ?? null);
     const [confirmDeleteId, setConfirmDeleteId] = useState(null);
     // لكل إعلان: التعديل والحذف بيتطبقوا على فيسبوك ولا إنستجرام ولا الاتنين
@@ -5604,7 +6091,7 @@ function MarketingAds({ lang, properties, campaigns, onSaveCampaign, onUpdateCam
                     </aside>
                 </div>
 
-                <section className={`panel marketing-campaigns-panel marketing-mobile-pane ${mobileTab === "campaigns" ? "is-mobile-active" : ""}`}>
+                <section className={`panel marketing-campaigns-panel marketing-mobile-pane scroll-target ${mobileTab === "campaigns" ? "is-mobile-active" : ""}`} ref={campaignsRef} tabIndex={-1}>
                     <div className="marketing-section-heading">
                         <div><span className="panel-kicker">YOUR CAMPAIGNS</span><h2>{text.campaigns}</h2><p>{text.campaignsSub}</p></div>
                         <span className="marketing-campaign-count">{campaigns.length}</span>
@@ -7788,7 +8275,7 @@ function App() {
             const savedSection = localStorage.getItem("aqarly_active_section");
             const savedProperty = localStorage.getItem("aqarly_selected_property");
             if (savedSection === "property-details" && savedProperty) return "property-details";
-            if (savedSection && ["dashboard", "properties", "marketing", "account"].includes(savedSection)) return savedSection;
+            if (savedSection && ["dashboard", "properties", "marketing", "account", "all-interactions", "all-clients"].includes(savedSection)) return savedSection;
         } catch (error) {
             console.error("Could not load the active section:", error);
         }
@@ -7808,6 +8295,20 @@ function App() {
         if (tab !== "add") setEditingPropertyId(null);
         setPropertiesTab(tab === "add" ? "add" : "list");
         setActive("properties");
+    };
+
+    // زرار «كل التفاعلات» / «عرض كل العملاء» بيفتح صفحة كاملة، والرجوع بيرجعك لنفس المكان
+    const [allPageReturn, setAllPageReturn] = useState("dashboard");
+    const openAllPage = (page) => {
+        setAllPageReturn(active === "property-details" ? "property-details" : "dashboard");
+        setActive(page);
+    };
+
+    // كارت «البوستات المنشورة» بيفتح التسويق على سكشن الإعلانات
+    const [marketingSection, setMarketingSection] = useState("");
+    const openMarketingCampaigns = () => {
+        setMarketingSection("campaigns");
+        setActive("marketing");
     };
 
     // Guided tour (first login only)
@@ -9197,6 +9698,10 @@ function App() {
                             onOpenProperty={handleOpenPropertyDetails}
                             loading={propertiesLoading}
                             onOpenClient={openClientDetail}
+                            onOpenAllInteractions={() => openAllPage("all-interactions")}
+                            onOpenAllClients={() => openAllPage("all-clients")}
+                            onOpenMarketing={openMarketingCampaigns}
+                            ownerId={session && session.user ? session.user.id : ""}
                         />
                     ) : active === "account" ? (
                         <AccountPage
@@ -9237,12 +9742,38 @@ function App() {
                                 onEdit={handleEditProperty}
                                 ownerId={session && session.user ? session.user.id : ""}
                                 pageScope={pageScope}
+                                interactions={visibleInteractions}
+                                clients={clients}
+                                interestRows={interestRows}
+                                onOpenClient={openClientDetail}
+                                onOpenAllInteractions={() => openAllPage("all-interactions")}
+                                onOpenAllClients={() => openAllPage("all-clients")}
                             />
                         ) : <PropertyManager lang={lang} initialTab={propertiesTab} properties={properties} onAddProperty={handleAddProperty} onUpdateProperty={handleUpdateProperty} onOpenDetails={handleOpenPropertyDetails} loading={propertiesLoading} error={propertiesError} onReload={() => setPropertiesReloadKey((current) => current + 1)}
                             onTabChange={setPropertiesTab} />
+                    ) : active === "all-interactions" ? (
+                        <AllInteractionsPage
+                            lang={lang}
+                            ownerId={session && session.user ? session.user.id : ""}
+                            pageScope={pageScope}
+                            clients={clients}
+                            properties={properties}
+                            onBack={() => setActive(allPageReturn)}
+                            onOpenClient={openClientDetail}
+                        />
+                    ) : active === "all-clients" ? (
+                        <AllClientsPage
+                            lang={lang}
+                            ownerId={session && session.user ? session.user.id : ""}
+                            pageScope={pageScope}
+                            onBack={() => setActive(allPageReturn)}
+                            onOpenClient={openClientDetail}
+                        />
                     ) : active === "marketing" ? (
                         <MarketingAds
                             lang={lang}
+                            openSection={marketingSection}
+                            onSectionConsumed={() => setMarketingSection("")}
                             properties={properties}
                             campaigns={visibleCampaigns}
                             onSaveCampaign={handleSaveCampaign}
@@ -9270,6 +9801,10 @@ function App() {
                             onOpenProperty={handleOpenPropertyDetails}
                             loading={propertiesLoading}
                             onOpenClient={openClientDetail}
+                            onOpenAllInteractions={() => openAllPage("all-interactions")}
+                            onOpenAllClients={() => openAllPage("all-clients")}
+                            onOpenMarketing={openMarketingCampaigns}
+                            ownerId={session && session.user ? session.user.id : ""}
                         />
                     )}
 

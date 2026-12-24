@@ -360,6 +360,8 @@ function Icon({ name, size = 20 }) {
         trash: <><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="m19 6-1 14H6L5 6" /><path d="M10 11v5m4-5v5" /></>,
         "message-circle": <><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z" /></>,
         check: <path d="m5 12 4 4L19 6" />,
+        x: <><path d="M6 6l12 12" /><path d="M18 6 6 18" /></>,
+        share: <><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.6 10.6 6.8-4.2" /><path d="m8.6 13.4 6.8 4.2" /></>,
         info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v5m0-8h.01" /></>,
     };
 
@@ -2630,7 +2632,6 @@ function PropertyManager({ lang, properties, onAddProperty, onUpdateProperty, on
         core: "بدون تشطيب",
         financial: "السعر والتفاصيل المالية",
         price: "السعر المطلوب",
-        negotiable: "السعر قابل للتفاوض",
         descriptionLabel: "وصف إضافي",
         descriptionPlaceholder: "اكتب أي تفاصيل مهمة عن العقار...",
         readyReplyLabel: "رسالة جاهزة للعميل (اختياري)",
@@ -2677,7 +2678,6 @@ function PropertyManager({ lang, properties, onAddProperty, onUpdateProperty, on
         core: "Core and shell",
         financial: "Price and financial details",
         price: "Asking price",
-        negotiable: "Price is negotiable",
         descriptionLabel: "Additional description",
         descriptionPlaceholder: "Enter any important property details...",
         readyReplyLabel: "Ready message for the customer (optional)",
@@ -3266,15 +3266,6 @@ function PropertyManager({ lang, properties, onAddProperty, onUpdateProperty, on
                         />
                     </label>
 
-                    <label className="property-checkbox">
-                        <input
-                            name="negotiable"
-                            type="checkbox"
-                            checked={form.negotiable}
-                            onChange={updateField}
-                        />
-                        <span>{c.negotiable}</span>
-                    </label>
                 </div>
 
                 <div className="property-form-section">
@@ -3543,7 +3534,324 @@ function PropertyManager({ lang, properties, onAddProperty, onUpdateProperty, on
     );
 }
 
-function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, ownerId = "", pageScope = null, interactions = [], clients = [], interestRows = null, onOpenClient = null, onOpenAllInteractions = null, onOpenAllClients = null }) {
+
+// ===== كارت مشاركة العقار =====
+// بنرسم الكارت على canvas عشان يطلع صورة جاهزة تتبعت على واتساب أو تتحفظ، مش لينك
+// (لينك هيخلي العميل يفتح استوديو عقاري، وده مش المقصود)
+const SHARE_CARD_W = 1080;
+const SHARE_CARD_H = 1350;
+
+function shareCardRoundRect(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+}
+
+function loadShareCardImage(url) {
+    return new Promise((resolve) => {
+        if (!url) {
+            resolve(null);
+            return;
+        }
+        const image = new Image();
+        image.crossOrigin = "anonymous";
+        image.onload = () => resolve(image);
+        image.onerror = () => resolve(null);
+        image.src = url;
+    });
+}
+
+function shareCardPrice(property, isArabic) {
+    const raw = property && property.priceValue !== undefined && property.priceValue !== null
+        ? property.priceValue
+        : property && property.price;
+    const value = Number(raw);
+    if (raw === "" || raw === null || raw === undefined || !Number.isFinite(value)) {
+        return isArabic ? "السعر عند الطلب" : "Price on request";
+    }
+    const digits = value.toLocaleString("en-US");
+    const suffix = property && property.transactionType === "rent"
+        ? (isArabic ? " / شهريًا" : " / month")
+        : "";
+    return `${digits} ${isArabic ? "جنيه" : "EGP"}${suffix}`;
+}
+
+async function buildPropertyShareCard({ property, officeName, officePhone, isArabic, coverUrl }) {
+    const W = SHARE_CARD_W;
+    const INFO_H = 600;
+    const PAD = 52;
+    const ar = Boolean(isArabic);
+    const family = "'IBM Plex Sans Arabic', Manrope, system-ui, sans-serif";
+    const ink = "#ffffff";
+    const softInk = "rgba(255,255,255,.66)";
+    const accent = "#2ee6a8";
+
+    if (typeof document !== "undefined" && document.fonts && document.fonts.ready) {
+        try {
+            await document.fonts.ready;
+        } catch (error) {
+            /* بنكمل بالخط الافتراضي */
+        }
+    }
+
+    const cover = await loadShareCardImage(coverUrl);
+
+    // ارتفاع الصورة بيتبع نسبتها الحقيقية، فمفيش كروب ولا فراغ
+    const photoH = cover && cover.width
+        ? Math.round(Math.min(1120, Math.max(620, W * (cover.height / cover.width))))
+        : 720;
+    const H = photoH + INFO_H;
+    const PANEL_TOP = photoH;
+
+    // بنرسم بدقة أعلى عشان واتساب لما يضغط الصورة تفضل نضيفة
+    const SCALE = 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = W * SCALE;
+    canvas.height = H * SCALE;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas is not available");
+    ctx.scale(SCALE, SCALE);
+
+    // خلفية الكارت
+    ctx.fillStyle = "#061318";
+    ctx.fillRect(0, 0, W, H);
+
+    // صورة العقار كاملة من غير كروب
+    if (cover && cover.width && cover.height) {
+        const fitRatio = Math.min(W / cover.width, photoH / cover.height);
+        const drawW = cover.width * fitRatio;
+        const drawH = cover.height * fitRatio;
+        ctx.drawImage(cover, (W - drawW) / 2, (photoH - drawH) / 2, drawW, drawH);
+    } else {
+        const placeholder = ctx.createLinearGradient(0, 0, W, photoH);
+        placeholder.addColorStop(0, "#12404f");
+        placeholder.addColorStop(1, "#08222c");
+        ctx.fillStyle = placeholder;
+        ctx.fillRect(0, 0, W, photoH);
+        ctx.strokeStyle = "rgba(255,255,255,.14)";
+        ctx.lineWidth = 12;
+        ctx.lineJoin = "round";
+        const cx = W / 2;
+        const cy = photoH / 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - 130, cy - 20);
+        ctx.lineTo(cx, cy - 150);
+        ctx.lineTo(cx + 130, cy - 20);
+        ctx.stroke();
+        ctx.strokeRect(cx - 94, cy - 20, 188, 158);
+    }
+
+    // تظليل تحت الصورة عشان السعر يبان عليها
+    const topShade = ctx.createLinearGradient(0, photoH - 300, 0, photoH);
+    topShade.addColorStop(0, "rgba(6,19,24,0)");
+    topShade.addColorStop(1, "rgba(6,19,24,.9)");
+    ctx.fillStyle = topShade;
+    ctx.fillRect(0, photoH - 300, W, 300);
+
+    // ===== اللوح الزجاجي =====
+    const panelPath = () => {
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        ctx.lineTo(0, PANEL_TOP + 34);
+        ctx.quadraticCurveTo(0, PANEL_TOP, 34, PANEL_TOP);
+        ctx.lineTo(W - 34, PANEL_TOP);
+        ctx.quadraticCurveTo(W, PANEL_TOP, W, PANEL_TOP + 34);
+        ctx.lineTo(W, H);
+        ctx.closePath();
+    };
+
+    ctx.save();
+    panelPath();
+    ctx.clip();
+    const glassTint = ctx.createLinearGradient(0, PANEL_TOP, 0, H);
+    glassTint.addColorStop(0, "#0c2129");
+    glassTint.addColorStop(1, "#061318");
+    ctx.fillStyle = glassTint;
+    ctx.fillRect(0, PANEL_TOP, W, H - PANEL_TOP);
+    const sheen = ctx.createLinearGradient(0, PANEL_TOP, W, H);
+    sheen.addColorStop(0, "rgba(255,255,255,.10)");
+    sheen.addColorStop(.42, "rgba(255,255,255,.02)");
+    sheen.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, PANEL_TOP, W, H - PANEL_TOP);
+    ctx.restore();
+
+    panelPath();
+    ctx.strokeStyle = "rgba(255,255,255,.16)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const topLight = ctx.createLinearGradient(0, PANEL_TOP, W, PANEL_TOP);
+    topLight.addColorStop(0, "rgba(255,255,255,0)");
+    topLight.addColorStop(.5, "rgba(255,255,255,.42)");
+    topLight.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = topLight;
+    ctx.fillRect(60, PANEL_TOP + 1, W - 120, 2);
+
+    // ===== السعر =====
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.save();
+    ctx.shadowColor = "rgba(46,230,168,.45)";
+    ctx.shadowBlur = 26;
+    ctx.fillStyle = accent;
+    ctx.font = `800 66px ${family}`;
+    ctx.fillText(shareCardPrice(property, ar), PAD, photoH - 56);
+    ctx.restore();
+
+    // ===== حالة العقار =====
+    const statusKey = (property && property.status) || "available";
+    const statusText = ({
+        available: ar ? "متاح" : "Available",
+        reserved: ar ? "محجوز" : "Reserved",
+        sold: ar ? "تم البيع" : "Sold",
+        rented: ar ? "مؤجر" : "Rented",
+    })[statusKey] || (ar ? "متاح" : "Available");
+    ctx.font = `700 25px ${family}`;
+    const statusWidth = ctx.measureText(statusText).width + 54;
+    const statusX = W - PAD - statusWidth;
+    const statusY = photoH - 96;
+    ctx.fillStyle = "rgba(46,230,168,.16)";
+    shareCardRoundRect(ctx, statusX, statusY, statusWidth, 52, 26);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(46,230,168,.55)";
+    ctx.lineWidth = 1.6;
+    shareCardRoundRect(ctx, statusX, statusY, statusWidth, 52, 26);
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(statusX + 26, statusY + 26, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.textAlign = "left";
+    ctx.fillStyle = accent;
+    ctx.fillText(statusText, statusX + 40, statusY + 34);
+
+    // ===== عنوان العقار =====
+    const title = (property && property.title) || (ar ? "عقار" : "Property");
+    ctx.textAlign = ar ? "right" : "left";
+    ctx.fillStyle = ink;
+    ctx.font = `700 41px ${family}`;
+    const maxTitleWidth = W - PAD * 2;
+    const words = String(title).split(" ");
+    let line = "";
+    const lines = [];
+    words.forEach((word) => {
+        const attempt = line ? `${line} ${word}` : word;
+        if (ctx.measureText(attempt).width > maxTitleWidth && line) {
+            lines.push(line);
+            line = word;
+        } else {
+            line = attempt;
+        }
+    });
+    if (line) lines.push(line);
+    const titleLines = lines.slice(0, 2);
+    const locationText = [property && property.area, property && property.project].filter(Boolean).join(" · ");
+
+    // بنحسب الكتلة كلها ونوسّطها جوه اللوح، عشان ما تبقاش لازقة فوق ولا تحت
+    const titleBlockH = titleLines.length * 46 + (locationText ? 36 : 0);
+    const topMargin = 70;
+    const footerBlockH = officePhone ? 68 : 34;
+    // المسافات بتتقسم بالتساوي عشان الكتلة تبقى في نص اللوح بالظبط
+    const blockGap = Math.max(40, Math.round((INFO_H - topMargin - titleBlockH - 96 - footerBlockH - topMargin) / 2));
+    const blockTop = PANEL_TOP + topMargin;
+
+    titleLines.forEach((textLine, index) => {
+        ctx.fillText(textLine, ar ? W - PAD : PAD, blockTop + 34 + index * 46);
+    });
+    if (locationText) {
+        ctx.fillStyle = softInk;
+        ctx.font = `500 26px ${family}`;
+        ctx.fillText(locationText, ar ? W - PAD : PAD, blockTop + 34 + (titleLines.length - 1) * 46 + 42);
+    }
+
+    // ===== شريط التفاصيل الزجاجي =====
+    const typeLabel = ({
+        apartment: ar ? "شقة" : "Apartment",
+        villa: ar ? "فيلا" : "Villa",
+        duplex: "Duplex",
+        chalet: ar ? "شاليه" : "Chalet",
+        commercial: ar ? "تجاري" : "Commercial",
+    })[property && property.propertyType] || (ar ? "عقار" : "Property");
+    const areaValue = (property && (property.areaSizeValue || property.areaSize)) || "";
+    const specs = [
+        { value: property && property.bedrooms ? String(property.bedrooms) : "—", label: ar ? "غرف" : "Rooms" },
+        { value: property && property.bathrooms ? String(property.bathrooms) : "—", label: ar ? "حمام" : "Baths" },
+        { value: areaValue ? `${areaValue} ${ar ? "م²" : "m²"}` : "—", label: ar ? "المساحة" : "Area" },
+        { value: typeLabel, label: ar ? "النوع" : "Type" },
+    ];
+    const barTop = blockTop + titleBlockH + blockGap;
+    const barHeight = 96;
+    ctx.fillStyle = "rgba(255,255,255,.06)";
+    shareCardRoundRect(ctx, PAD, barTop, W - PAD * 2, barHeight, 22);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.12)";
+    ctx.lineWidth = 1.5;
+    shareCardRoundRect(ctx, PAD, barTop, W - PAD * 2, barHeight, 22);
+    ctx.stroke();
+
+    const cellWidth = (W - PAD * 2) / 4;
+    specs.forEach((spec, index) => {
+        const order = ar ? 3 - index : index;
+        const cellX = PAD + order * cellWidth;
+        if (index > 0) {
+            ctx.strokeStyle = "rgba(255,255,255,.10)";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(cellX, barTop + 22);
+            ctx.lineTo(cellX, barTop + barHeight - 22);
+            ctx.stroke();
+        }
+        ctx.textAlign = "center";
+        ctx.fillStyle = ink;
+        ctx.font = `700 29px ${family}`;
+        ctx.fillText(spec.value, cellX + cellWidth / 2, barTop + 46);
+        ctx.fillStyle = softInk;
+        ctx.font = `500 20px ${family}`;
+        ctx.fillText(spec.label, cellX + cellWidth / 2, barTop + 76);
+    });
+
+    // ===== الفوتر =====
+    const footerY = barTop + 96 + blockGap + 28;
+    ctx.textAlign = ar ? "right" : "left";
+    const footerTextX = ar ? W - PAD : PAD;
+    ctx.fillStyle = ink;
+    ctx.font = `700 27px ${family}`;
+    ctx.fillText(officeName || (ar ? "عقاري" : "AQARY"), footerTextX, footerY);
+    if (officePhone) {
+        ctx.fillStyle = softInk;
+        ctx.font = `500 21px ${family}`;
+        ctx.fillText(officePhone, footerTextX, footerY + 34);
+    }
+
+    ctx.textAlign = ar ? "left" : "right";
+    const brandX = ar ? PAD : W - PAD;
+    ctx.fillStyle = accent;
+    ctx.font = `800 25px ${family}`;
+    ctx.fillText("A Q A R Y", brandX, footerY);
+    ctx.fillStyle = softInk;
+    ctx.font = `500 20px ${family}`;
+    ctx.fillText(ar ? "عقاري" : "Aqari", brandX, footerY + 32);
+
+    const bar = ctx.createLinearGradient(0, 0, W, 0);
+    bar.addColorStop(0, "#27b7a5");
+    bar.addColorStop(1, "#2ee6a8");
+    ctx.fillStyle = bar;
+    ctx.fillRect(0, H - 7, W, 7);
+
+    return await new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error("Could not export the card"));
+        }, "image/png");
+    });
+}
+
+function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, ownerId = "", pageScope = null, interactions = [], clients = [], interestRows = null, onOpenClient = null, onOpenAllInteractions = null, onOpenAllClients = null, officeName = "", officePhone = "" }) {
     const ar = lang === "ar";
     const [status, setStatus] = useState(property.status || "available");
     // أرقام البوستات وتعليقات العملاء بتاعت العقار ده، جاية من فيسبوك
@@ -3567,7 +3875,8 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, owner
         openPost: "افتح البوست", openComment: "افتح التعليق", leadsNote: "تفاعلات مسجلة على العقار:",
         noActivity: "سيظهر سجل أنشطة العقار هنا عند تنفيذ العمليات الفعلية.", edit: "تعديل بيانات العقار",
         created: "تمت إضافة العقار", pending: "بانتظار ربط بيانات التسويق",
-        media: "صور وفيديوهات العقار", noMedia: "لسه مفيش صور أو فيديوهات مرفوعة على العقار ده.", facebook: "فيسبوك", instagram: "إنستجرام"
+        media: "صور وفيديوهات العقار", noMedia: "لسه مفيش صور أو فيديوهات مرفوعة على العقار ده.", facebook: "فيسبوك", instagram: "إنستجرام",
+        share: "مشاركة العقار", shareWorking: "بنجهز الكارت...", shareSaved: "الكارت اتحفظ", shareCopied: "الكابشن اتنسخ — الصقه تحت الصورة", shareFailed: "معرفتش أجهز الكارت"
     } : {
         back: "Back to my properties", overview: "Property overview", marketing: "Marketing performance",
         activity: "Activity log", interactions: "Interactions & leads", status: "Property status",
@@ -3584,7 +3893,8 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, owner
         openPost: "Open the post", openComment: "Open the comment", leadsNote: "Interactions recorded on this property:",
         noActivity: "Property activity will appear here as real operations are connected.", edit: "Edit property details",
         created: "Property added", pending: "Waiting for marketing data connection",
-        media: "Property photos & videos", noMedia: "No photos or videos uploaded for this property yet.", facebook: "Facebook", instagram: "Instagram"
+        media: "Property photos & videos", noMedia: "No photos or videos uploaded for this property yet.", facebook: "Facebook", instagram: "Instagram",
+        share: "Share property", shareWorking: "Preparing the card...", shareSaved: "Card saved", shareCopied: "Caption copied — paste it under the image", shareFailed: "Could not build the card"
     };
     const statusOptions = ["available", "reserved", property.transactionType === "rent" ? "rented" : "sold"];
     const statusLabel = (value) => labels[value] || labels.available;
@@ -3594,6 +3904,73 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, owner
     const detailMedia = getPropertyMediaItems(property).filter((item) => item.previewUrl);
     const detailMediaShown = detailMedia.slice(0, 6);
     const detailMediaHidden = detailMedia.length - detailMediaShown.length;
+
+    // كارت المشاركة: بنجهزه كصورة ونفتح مشاركة الموبايل، ولو مش متاحة بننزّله
+    const [shareState, setShareState] = useState("idle");
+    const handleShareCard = async () => {
+        if (shareState === "working") return;
+        setShareState("working");
+        try {
+            const coverItem = detailMedia.find((item) => item.previewUrl && !isVideoMedia(item));
+            const blob = await buildPropertyShareCard({
+                property,
+                officeName,
+                officePhone,
+                isArabic: ar,
+                coverUrl: coverItem ? coverItem.previewUrl : "",
+            });
+            const safeTitle = String(property.title || "aqary-property").replace(/[\\/:*?"<>|]+/g, " ").trim() || "aqary-property";
+            const fileName = `${safeTitle}.png`;
+            const file = new File([blob], fileName, { type: "image/png" });
+            // لينك البوست بيروح في الكابشن اللي مع الصورة، لأن الصورة نفسها مش بتتداس
+            const shareLinks = [];
+            postRows.forEach((post) => {
+                const link = post.permalink || post.instagram_permalink;
+                if (link && !shareLinks.includes(link)) shareLinks.push(link);
+            });
+            const shareText = [
+                property.title || "",
+                shareCardPrice(property, ar),
+                ...shareLinks.slice(0, 2),
+            ].filter(Boolean).join("\n");
+            // بننسخ الكابشن الأول عشان المتصفح بيسمح بالنسخ وقت الضغطة بس
+            let captionCopied = false;
+            if (shareLinks.length && typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+                try {
+                    await navigator.clipboard.writeText(shareText);
+                    captionCopied = true;
+                } catch (error) {
+                    /* لو المتصفح رفض النسخ بنكمل عادي */
+                }
+            }
+            if (typeof navigator !== "undefined" && navigator.canShare && navigator.canShare({ files: [file] })) {
+                const payload = { files: [file], title: property.title || "" };
+                if (shareLinks.length) payload.text = shareText;
+                await navigator.share(payload);
+                setShareState(captionCopied ? "copied" : "idle");
+                if (captionCopied) setTimeout(() => setShareState("idle"), 3000);
+                return;
+            }
+            const objectUrl = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = objectUrl;
+            link.download = fileName;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
+            setShareState(captionCopied ? "copied" : "saved");
+            setTimeout(() => setShareState("idle"), 3600);
+        } catch (error) {
+            if (error && error.name === "AbortError") {
+                setShareState("idle");
+                return;
+            }
+            console.warn("Could not build the share card:", error);
+            setShareState("error");
+            setTimeout(() => setShareState("idle"), 3200);
+        }
+    };
 
     const countText = (value) => Number(value || 0).toLocaleString(ar ? "ar-EG" : "en-US");
     const dateText = (value) => {
@@ -3730,6 +4107,19 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, owner
     }, [interestRows, propertyInteractions]);
     const propertyClientSources = useMemo(() => buildClientSources(propertyInteractions), [propertyInteractions]);
 
+
+    // سجل النشاط: بنكتب اللي إحنا متأكدين منه من الداتا بس
+    const activityRows = [];
+    const createdStamp = new Date(property.createdAt || property.id);
+    if (Number.isFinite(createdStamp.getTime())) {
+        activityRows.push({ key: "created", text: labels.created, time: createdStamp.toLocaleString(ar ? "ar-EG" : "en-US") });
+    }
+    postRows.forEach((post) => {
+        const stamp = new Date(post.created_at || post.stats_synced_at || 0);
+        if (!Number.isFinite(stamp.getTime()) || stamp.getTime() <= 0) return;
+        activityRows.push({ key: `post-${post.id}`, text: ar ? "اتنشر بوست للعقار" : "Post published", time: stamp.toLocaleString(ar ? "ar-EG" : "en-US") });
+    });
+
     return (
         <section className="property-details-screen">
             <button className="property-back-button" onClick={onBack}><Icon name="arrow" size={16} /> {labels.back}</button>
@@ -3758,8 +4148,16 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, owner
                             </div>
                             : <p className="property-data-note">{labels.noMedia}</p>}
                     </div>
-                    <button className="property-submit property-edit-button" onClick={() => onEdit(property.id)}>{labels.edit}<Icon name="edit" size={16} /></button>
+                    <div className="property-detail-actions">
+                        <button className="property-submit property-edit-button" onClick={() => onEdit(property.id)}>{labels.edit}<Icon name="edit" size={16} /></button>
+                        <button className="property-submit property-share-button" onClick={handleShareCard} disabled={shareState === "working"}>
+                            {shareState === "working" ? labels.shareWorking : shareState === "saved" ? labels.shareSaved : shareState === "copied" ? labels.shareCopied : shareState === "error" ? labels.shareFailed : labels.share}
+                            <Icon name="share" size={16} />
+                        </button>
+                    </div>
                 </article>
+            </div>
+            <div className="property-details-bottom">
                 <article className="property-detail-panel property-numbers-panel">
                     <h2>{labels.marketing}</h2>
                     {detailState === "loading" ? (
@@ -3805,57 +4203,45 @@ function PropertyDetails({ property, lang, onBack, onUpdateStatus, onEdit, owner
                         </>
                     )}
                 </article>
-                <article className="property-detail-panel">
-                    <h2>{labels.interactions}</h2>
-                    {commentRows.length === 0 && leadRows.length === 0 ? (
-                        <div className="property-empty compact">
-                            <Icon name="message-circle" size={22} />
-                            <p>{detailState === "loading" ? labels.loading : labels.noComments}</p>
-                        </div>
-                    ) : (
-                        <div className="property-comment-list">
-                            {commentRows.map((comment) => (
-                                <div className="property-comment" key={comment.id}>
-                                    <span className="dashboard-avatar">{initialsOf(comment.author_name)}</span>
-                                    <div className="property-comment-copy">
-                                        <div className="property-comment-top">
-                                            <strong>{comment.author_name || labels.customer}</strong>
-                                            {comment.source === "instagram" ? <span className="platform-chip is-instagram">{labels.instagram}</span> : comment.source === "facebook" ? <span className="platform-chip is-facebook">{labels.facebook}</span> : null}
-                                            {Number(comment.like_count) > 0 ? <span className="property-comment-likes">♥ {countText(comment.like_count)}</span> : null}
-                                        </div>
-                                        {comment.body ? <p>“{comment.body}”</p> : null}
-                                        <time>{timeText(comment.commented_at)}</time>
-                                    </div>
-                                    {comment.permalink ? (
-                                        <a className="property-comment-open" href={comment.permalink} target="_blank" rel="noreferrer" aria-label={labels.openComment}>
-                                            <Icon name="arrow" size={14} />
-                                        </a>
-                                    ) : null}
+                <article className="property-detail-panel property-activity-panel">
+                    <h2>{labels.activity}</h2>
+                    {activityRows.length ? (
+                        <div className="property-activity-list">
+                            {activityRows.map((row) => (
+                                <div className="property-activity-item" key={row.key}>
+                                    <span className="activity-dot" />
+                                    <div><strong>{row.text}</strong><small>{row.time}</small></div>
                                 </div>
                             ))}
-                            {leadRows.length > 0 ? <p className="property-data-note">{labels.leadsNote} {countText(leadRows.length)}</p> : null}
                         </div>
+                    ) : (
+                        <p className="property-data-note">{labels.noActivity}</p>
                     )}
                 </article>
-                <article className="property-detail-panel"><h2>{labels.activity}</h2><div className="property-activity-item"><span className="activity-dot" /><div><strong>{labels.created}</strong><small>{(() => { const created = new Date(property.createdAt || property.id); return Number.isFinite(created.getTime()) ? created.toLocaleString(ar ? "ar-EG" : "en-US") : "—"; })()}</small></div></div><p className="property-data-note">{labels.noActivity}</p></article>
             </div>
-            <section className="dashboard-activity-grid">
-                <InteractionsCard
-                    lang={lang}
-                    items={propertyInteractions}
-                    clients={clients}
-                    properties={[{ id: property.id, title: property.title }]}
-                    onOpenClient={onOpenClient}
-                    onOpenAll={onOpenAllInteractions}
-                />
-                <ClientsCard
-                    lang={lang}
-                    rows={propertyClientRows}
-                    sourcesByClient={propertyClientSources}
-                    onOpenClient={onOpenClient}
-                    onOpenAll={onOpenAllClients}
-                />
-            </section>
+            {postRows.length > 0 && (
+                <section className="dashboard-activity-grid">
+                    <InteractionsCard
+                        lang={lang}
+                        items={propertyInteractions}
+                        clients={clients}
+                        properties={[{ id: property.id, title: property.title }]}
+                        onOpenClient={onOpenClient}
+                        onOpenAll={onOpenAllInteractions}
+                    />
+                    <ClientsCard
+                        lang={lang}
+                        rows={propertyClientRows}
+                        sourcesByClient={propertyClientSources}
+                        onOpenClient={onOpenClient}
+                        onOpenAll={onOpenAllClients}
+                    />
+                </section>
+            )}
+            <div className="property-activity-line">
+                <span className="activity-dot" />
+                <span>{labels.created} · {(() => { const created = new Date(property.createdAt || property.id); return Number.isFinite(created.getTime()) ? created.toLocaleString(ar ? "ar-EG" : "en-US") : "—"; })()}</span>
+            </div>
         </section>
     );
 }
@@ -4414,7 +4800,167 @@ function AllClientsPage({ lang, ownerId = "", pageScope = null, onBack, onOpenCl
     );
 }
 
-function Dashboard({ lang, setActive, openProperties, properties = [], clients = [], interactions = [], alerts = [], socialPosts = [], onOpenProperty = null, interestRows = null, loading = false, onOpenClient = null, onOpenAllInteractions = null, onOpenAllClients = null, onOpenMarketing = null, ownerId = "" }) {
+
+/* ============================================================
+   خطة اليوم: بنحسب من الداتا اللي عندنا إيه اللي محتاج يتعمل
+   النهاردة. اليوم بيبدأ ٤ الفجر، والخطة بتتثبت أول ما تفتح
+   وبتتحسب حالتها لايف — البند بيخلص لوحده لما سببه يروح.
+   ============================================================ */
+const DAILY_PLAN_KEY = "aqarly_daily_plan";
+const DAILY_PLAN_SEEN_KEY = "aqarly_daily_plan_seen";
+const DAILY_PLAN_RESET_HOUR = 4;
+const DAY_MS = 86400000;
+
+// مفتاح اليوم: أي وقت قبل ٤ الفجر بيتحسب على اليوم اللي فات
+function dailyPlanDayKey(date = new Date()) {
+    const shifted = new Date(date.getTime());
+    if (shifted.getHours() < DAILY_PLAN_RESET_HOUR) shifted.setDate(shifted.getDate() - 1);
+    const year = shifted.getFullYear();
+    const month = String(shifted.getMonth() + 1).padStart(2, "0");
+    const day = String(shifted.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+}
+
+function readDailyPlanStore() {
+    try {
+        const raw = localStorage.getItem(DAILY_PLAN_KEY);
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.items)) return null;
+        return parsed;
+    } catch (error) {
+        return null;
+    }
+}
+
+function writeDailyPlanStore(store) {
+    try {
+        localStorage.setItem(DAILY_PLAN_KEY, JSON.stringify(store));
+    } catch (error) {
+        console.warn("Could not save the daily plan:", error);
+    }
+}
+
+// بنود الخطة بتتحسب من الداتا اللي عندنا، والعدد بيطلع لوحده: اللي محتاج شغل بس
+function buildDailyPlanData({ properties = [], clients = [], interactions = [], campaigns = [], interestRows = [], posts = [] }) {
+    const now = Date.now();
+
+    // آخر تفاعل وعدد تفاعلات كل عميل
+    const lastInteractionByClient = new Map();
+    const interactionCountByClient = new Map();
+    interactions.forEach((row) => {
+        if (!row || !row.client_id) return;
+        const key = String(row.client_id);
+        interactionCountByClient.set(key, (interactionCountByClient.get(key) || 0) + 1);
+        const stamp = new Date(row.happened_at || 0).getTime();
+        if (Number.isFinite(stamp) && stamp > (lastInteractionByClient.get(key) || 0)) lastInteractionByClient.set(key, stamp);
+    });
+
+    // عميل مستني رد: آخره تفاعل عدّى عليه أكتر من يوم ولسه في آخر أسبوعين
+    const waitingClients = clients.filter((client) => {
+        if (!client || !client.id) return false;
+        const stamp = lastInteractionByClient.get(String(client.id)) || 0;
+        if (!stamp) return false;
+        if (now - stamp < DAY_MS) return false;
+        if (now - stamp > 14 * DAY_MS) return false;
+        return true;
+    });
+
+    // عميل اهتمامه عالي ولسه محدش كلّمه: الاهتمام عالي وتفاعله لسه تعليقه الأول
+    const highInterestClients = (interestRows || []).filter((row) => {
+        if (!row || !row.client_id) return false;
+        const high = row.band ? row.band === "hot" : (Number(row.score) || 0) >= 70;
+        if (!high) return false;
+        return (interactionCountByClient.get(String(row.client_id)) || 0) <= 1;
+    });
+
+    // بوست منشور من أسبوع ومشاهداته ضعيفة مقارنة بباقي بوستاته
+    const livePostRows = (posts || []).filter((post) => post && !post.removed_at && (post.permalink || post.instagram_permalink));
+    const postImpressions = (post) => Number(post.impressions) || 0;
+    const postAge = (post) => {
+        const stamp = new Date(post.posted_at || post.published_at || post.created_at || 0).getTime();
+        return Number.isFinite(stamp) && stamp > 0 ? now - stamp : 0;
+    };
+    const comparedImpressions = livePostRows.map(postImpressions).filter((value) => value > 0).sort((a, b) => a - b);
+    const medianImpressions = comparedImpressions.length ? comparedImpressions[Math.floor(comparedImpressions.length / 2)] : 0;
+    // لو عنده بوستات كفاية بنقارن بنص مشاهداتهم، ولو لسه جديد بنستخدم رقم بسيط
+    const weakThreshold = comparedImpressions.length >= 3 ? Math.max(20, medianImpressions * 0.4) : 100;
+    const weakPosts = livePostRows.filter((post) => postAge(post) >= 7 * DAY_MS && postImpressions(post) < weakThreshold);
+
+    // عميل جديد لسه محدش كلّمه: اتضاف خلال ٣ أيام وتفاعله مرة واحدة
+    const freshClients = clients.filter((client) => {
+        if (!client || !client.created_at) return false;
+        const createdAt = new Date(client.created_at).getTime();
+        if (!Number.isFinite(createdAt)) return false;
+        if (now - createdAt > 3 * DAY_MS) return false;
+        return (interactionCountByClient.get(String(client.id)) || 0) <= 1;
+    });
+
+    const publishedAtByProperty = new Map();
+    campaigns.forEach((campaign) => {
+        if (!campaign) return;
+        // بنقبل شكل الصف من السيرفر وشكل الكامبين بعد التحويل
+        const propertyId = campaign.propertyId || campaign.property_id;
+        const rawStamp = campaign.publishedAt || campaign.published_at;
+        if (!propertyId || !rawStamp) return;
+        const stamp = typeof rawStamp === "number" ? rawStamp : new Date(rawStamp).getTime();
+        if (!Number.isFinite(stamp) || stamp <= 0) return;
+        const key = String(propertyId);
+        if (!publishedAtByProperty.has(key) || stamp > publishedAtByProperty.get(key)) publishedAtByProperty.set(key, stamp);
+    });
+
+    // عقار متاح بقاله أسبوع مش منشور
+    const unpublished = [];
+    properties.forEach((property) => {
+        if (!property) return;
+        if ((property.status || "available") !== "available") return;
+        const created = property.createdAt ? new Date(property.createdAt).getTime() : 0;
+        if (Number.isFinite(created) && created > 0 && now - created < 2 * DAY_MS) return;
+        const lastPublished = publishedAtByProperty.get(String(property.id)) || 0;
+        if (lastPublished && now - lastPublished < 7 * DAY_MS) return;
+        unpublished.push({ key: `publish-${property.id}`, kind: "publish", propertyId: property.id, title: property.title || "" });
+    });
+
+    // عقارات متاحة من أكتر من شهر
+    const staleCount = properties.filter((property) => {
+        if (!property || (property.status || "available") !== "available") return false;
+        const created = property.createdAt ? new Date(property.createdAt).getTime() : 0;
+        return Number.isFinite(created) && created > 0 && now - created > 30 * DAY_MS;
+    }).length;
+
+    // الترتيب بالأهم: اللي بيخسره لو سابه الأول. عميل مستني رد قبل عميل جديد،
+    // والاتنين قبل عقار واقف مش منشور، والعقار القديم آخر حاجة
+    const candidates = [];
+    if (waitingClients.length) candidates.push({ key: "waiting-clients", kind: "waiting", count: waitingClients.length });
+    if (highInterestClients.length) candidates.push({ key: "high-interest", kind: "interest", count: highInterestClients.length });
+    unpublished.forEach((item) => candidates.push(item));
+    if (staleCount) candidates.push({ key: "stale-available", kind: "stale", count: staleCount });
+    if (weakPosts.length) candidates.push({ key: "weak-posts", kind: "weak", count: weakPosts.length });
+
+    return {
+        candidates,
+        freshClientCount: freshClients.length,
+        waitingClientCount: waitingClients.length,
+        highInterestCount: highInterestClients.length,
+        weakPostCount: weakPosts.length,
+        publishedAtByProperty,
+    };
+}
+
+// البند خلص ولا لأ: من الداتا، أو بزرار «تم» للحالات اللي مش بنشوفها
+function isDailyPlanItemDone(item, doneMap, planData) {
+    if (!item) return false;
+    if (doneMap && doneMap[item.key]) return true;
+    if (item.kind === "waiting") return (planData.waitingClientCount || 0) === 0;
+    if (item.kind === "interest") return (planData.highInterestCount || 0) === 0;
+    if (item.kind === "clients") return planData.freshClientCount === 0;
+    if (item.kind === "publish") {
+        const lastPublished = planData.publishedAtByProperty.get(String(item.propertyId)) || 0;
+        return lastPublished > 0 && lastPublished >= (item.firstSeen || 0);
+    }
+    return false;
+}
+
+function Dashboard({ lang, setActive, openProperties, properties = [], clients = [], interactions = [], alerts = [], socialPosts = [], campaigns = [], onOpenProperty = null, interestRows = null, loading = false, onOpenClient = null, onOpenAllInteractions = null, onOpenAllClients = null, onOpenMarketing = null, ownerId = "" }) {
     const isArabic = lang === "ar";
     const [period, setPeriod] = useState("30");
     // عدد التفاعلات في الفترة: بنعدّه من السيرفر عشان الرقم يبقى دقيق مهما كان عددهم
@@ -4603,15 +5149,201 @@ function Dashboard({ lang, setActive, openProperties, properties = [], clients =
 
     const topProperties = properties.slice(0, 3);
 
-    const alertRows = alerts.slice(0, 4).map((alert) => ({
+    const alertRows = alerts.slice(0, 3).map((alert) => ({
         id: alert.id,
         text: alert.text || "",
         isRead: Boolean(alert.is_read),
         time: formatDateTime(alert.created_at, isArabic),
     }));
 
+    // ===== خطة اليوم =====
+    const planData = useMemo(
+        () => buildDailyPlanData({ properties, clients, interactions, campaigns, interestRows, posts: socialPosts }),
+        [properties, clients, interactions, campaigns, interestRows, socialPosts],
+    );
+
+    const [planOpen, setPlanOpen] = useState(false);
+
+    // الخطة بتتثبت أول ما تفتح في اليوم، وبتفضل زي ما هي لحد بكرة
+    const [planStore, setPlanStore] = useState(() => {
+        const today = dailyPlanDayKey();
+        const stored = readDailyPlanStore();
+        if (stored && stored.day === today) return stored;
+        const previousDone = (stored && stored.done) || {};
+        const carried = ((stored && stored.items) || [])
+            .filter((item) => item && item.key && !previousDone[item.key])
+            .map((item) => ({ ...item, carried: true }));
+        const merged = [];
+        const seen = new Set();
+        [...carried, ...planData.candidates].forEach((item) => {
+            if (!item || !item.key || seen.has(item.key)) return;
+            seen.add(item.key);
+            merged.push({ ...item, firstSeen: item.firstSeen || Date.now() });
+        });
+        const next = { day: today, items: merged, done: {} };
+        writeDailyPlanStore(next);
+        return next;
+    });
+
+    const planDoneMap = planStore.done || {};
+    const planItems = planStore.items || [];
+    const planTotal = planItems.length;
+    const planDoneCount = planItems.filter((item) => isDailyPlanItemDone(item, planDoneMap, planData)).length;
+    const planTone = planDoneCount >= planTotal ? "green" : planDoneCount > 0 ? "yellow" : "red";
+
+    // تاريخ اليوم اللي فوق العنوان في البوب أب
+    const planDateLabel = new Date().toLocaleDateString(isArabic ? "ar-EG" : "en-US", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+    });
+
+    // البوب أب بيفتح لوحده أول مرة يفتح التطبيق في اليوم (بعد ٤ الفجر)، ومرة واحدة بس
+    useEffect(() => {
+        if (!planTotal) return;
+        let seen = "";
+        try {
+            seen = localStorage.getItem(DAILY_PLAN_SEEN_KEY) || "";
+        } catch (error) {
+            seen = "";
+        }
+        if (seen === planStore.day) return;
+        setPlanOpen(true);
+        try {
+            localStorage.setItem(DAILY_PLAN_SEEN_KEY, planStore.day);
+        } catch (error) {
+            // المتصفح مانع التخزين: البوب أب هيفتح كل مرة، مش مشكلة
+        }
+    }, [planStore.day, planTotal]);
+
+    // Esc يقفل البوب أب
+    useEffect(() => {
+        if (!planOpen) return undefined;
+        const onKeyDown = (event) => {
+            if (event.key === "Escape") setPlanOpen(false);
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [planOpen]);
+
+
+    const markPlanItemDone = (key) => {
+        setPlanStore((current) => {
+            const next = { ...current, done: { ...(current.done || {}), [key]: true } };
+            writeDailyPlanStore(next);
+            return next;
+        });
+    };
+
     return (
         <div className="dashboard-page">
+            {/* الشريط ظاهر دايماً، ولو مفيش شغل بيقول مفيش حاجة متأخرة */}
+            <div className="plan-strip-row">
+                <button
+                    type="button"
+                    className={`plan-chip plan-chip-${planTone}${planTotal === 0 ? " is-empty" : ""}`}
+                    onClick={() => setPlanOpen((value) => !value)}
+                    aria-expanded={planOpen}
+                >
+                    <span className="plan-chip-dot" />
+                    <span className="plan-chip-text">
+                        {planTotal === 0
+                            ? (isArabic ? "مفيش حاجة متأخرة النهاردة" : "Nothing overdue today")
+                            : planDoneCount >= planTotal
+                                ? (isArabic ? "أنهيت المطلوب منك النهاردة" : "You finished everything for today")
+                                : (isArabic
+                                    ? `خطة اليوم ${formatCount(planDoneCount, true)} من ${formatCount(planTotal, true)}`
+                                    : `Today's plan ${planDoneCount} of ${planTotal}`)}
+                    </span>
+                    {planTotal > 0 && <span className="plan-chip-shine" />}
+                </button>
+            </div>
+
+            {planOpen && (
+                <div className="plan-scrim" role="presentation" onClick={() => setPlanOpen(false)}>
+                    <div
+                        className="plan-modal"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="plan-modal-title"
+                        onClick={(event) => event.stopPropagation()}
+                    >
+                        <div className="plan-modal-head">
+                            <div className="plan-modal-headcopy">
+                                <span className="plan-modal-eyebrow"><i />{planDateLabel}</span>
+                                <h2 className="plan-modal-title" id="plan-modal-title">{isArabic ? "خطة النهاردة" : "Today's plan"}</h2>
+                                <p className="plan-modal-sub">{planTotal === 0
+                                    ? (isArabic ? "كل حاجة تحت السيطرة. مفيش مهام مستنياك النهاردة." : "Everything is under control. Nothing is waiting for you today.")
+                                    : (isArabic ? "دي مهام النهاردة اللي محتاجة تخلص. كل واحدة بتتقفل لوحدها أول ما تخلصها." : "These are today's tasks. Each one closes itself the moment it is done.")}</p>
+                            </div>
+                            <button type="button" className="plan-modal-close" onClick={() => setPlanOpen(false)} aria-label={isArabic ? "اقفل الخطة" : "Close the plan"}>
+                                <Icon name="x" size={15} />
+                            </button>
+
+                        </div>
+                        {planTotal > 0 && (
+                            <div className="plan-progress">
+                                <span className="plan-progress-count">{formatCount(planDoneCount, true)} {isArabic ? "من" : "of"} {formatCount(planTotal, true)}</span>
+                                <div className="plan-progress-bar"><span style={{ width: `${Math.round((planDoneCount / planTotal) * 100)}%` }} /></div>
+                            </div>
+                        )}
+                        <div className="plan-modal-list">
+                            {planTotal === 0 ? (
+                                <div className="property-empty compact">
+                                    <strong>{isArabic ? "مفيش حاجة متأخرة النهاردة" : "Nothing overdue today"}</strong>
+                                    <p>{isArabic ? "يومك فاضي. أول ما يبقى في حاجة محتاجة منك، هتلاقيها هنا." : "Your day is clear. As soon as something needs you, it will be here."}</p>
+                                </div>
+                            ) : planItems.map((item) => {
+                                const done = isDailyPlanItemDone(item, planDoneMap, planData);
+                                const label = item.kind === "waiting"
+                                    ? (isArabic ? `${formatCount(item.count, true)} عميل مستني رد من أكتر من يوم` : `${item.count} customers have been waiting more than a day`)
+                                    : item.kind === "interest"
+                                        ? (isArabic ? `${formatCount(item.count, true)} عميل اهتمامه عالي ولسه محدش كلّمه` : `${item.count} high-interest customers nobody has contacted yet`)
+                                        : item.kind === "clients"
+                                            ? (isArabic ? `${formatCount(item.count, true)} عملاء جداد علّقوا ولسه محدش كلّمهم` : `${item.count} new customers commented and nobody replied yet`)
+                                            : item.kind === "publish"
+                                                ? (isArabic ? `${item.title || "عقار"} بقاله أكتر من ٧ أيام مش منشور` : `${item.title || "A property"} has not been posted for over 7 days`)
+                                                : item.kind === "weak"
+                                                    ? (isArabic ? `${formatCount(item.count, true)} بوست منشور من أسبوع ومشاهداته ضعيفة` : `${item.count} week-old posts with weak views`)
+                                                    : (isArabic ? `${formatCount(item.count, true)} عقارات متاحة من أكتر من شهر` : `${item.count} properties have been available for over a month`);
+                                const note = done
+                                    ? (isArabic ? "تم" : "Done")
+                                    : item.carried
+                                        ? (isArabic ? "من امبارح" : "From yesterday")
+                                        : (isArabic ? "النهاردة" : "Today");
+                                return (
+                                    <div key={item.key} className={`plan-item${done ? " is-done" : ""}`}>
+                                        <span className="plan-check">{done ? <Icon name="check" size={11} /> : null}</span>
+                                        <div className="plan-item-copy">
+                                            <span className="plan-item-text">{label}</span>
+                                            <span className={`plan-item-note${!done && item.carried ? " is-carried" : ""}`}>{note}</span>
+                                        </div>
+                                        <div className="plan-item-actions">
+                                            {(item.kind === "waiting" || item.kind === "interest" || item.kind === "clients") && onOpenAllClients && (
+                                                <button type="button" className="plan-item-go" onClick={() => onOpenAllClients()}>{isArabic ? "شوفهم" : "View"}</button>
+                                            )}
+                                            {item.kind === "publish" && onOpenProperty && (
+                                                <button type="button" className="plan-item-go" onClick={() => onOpenProperty(item.propertyId)}>{isArabic ? "افتح" : "Open"}</button>
+                                            )}
+                                            {item.kind === "weak" && onOpenMarketing && (
+                                                <button type="button" className="plan-item-go" onClick={() => onOpenMarketing()}>{isArabic ? "الإعلانات" : "Ads"}</button>
+                                            )}
+                                            {item.kind === "stale" && (
+                                                <button type="button" className="plan-item-go" onClick={() => (openProperties ? openProperties("list") : setActive("properties"))}>{isArabic ? "العقارات" : "Properties"}</button>
+                                            )}
+                                            {!done && (
+                                                <button type="button" className="plan-item-done" onClick={() => markPlanItemDone(item.key)}>{isArabic ? "تم" : "Done"}</button>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                        <div className="plan-modal-foot"><i />{isArabic ? "بتفتح لوحدها أول مرة تفتح التطبيق كل يوم بعد ٤ الفجر. لو قفلتها، شريط الخطة فوق بيفضل يوريك الباقي." : "It opens by itself the first time you open the app each day after 4 AM. Close it and the plan strip up top keeps showing the rest."}</div>
+                    </div>
+                </div>
+            )}
+
             <section className="welcome-section">
                 <div className="welcome-copy">
                     <div className="welcome-eyebrow"><span /> AQARY <span className="eyebrow-divider">/</span> {isArabic ? "مركز المتابعة" : "WORKSPACE OVERVIEW"}</div>
@@ -4777,7 +5509,20 @@ function Dashboard({ lang, setActive, openProperties, properties = [], clients =
                     ) : (
                         <div className="top-property-list">
                             {topProperties.map((property, index) => (
-                                <div className="top-property-row" key={property.id}>
+                                <div
+                                    className={`top-property-row${onOpenProperty ? " is-clickable" : ""}`}
+                                    key={property.id}
+                                    role={onOpenProperty ? "button" : undefined}
+                                    tabIndex={onOpenProperty ? 0 : undefined}
+                                    onClick={() => { if (onOpenProperty) onOpenProperty(property.id); }}
+                                    onKeyDown={(event) => {
+                                        if (!onOpenProperty) return;
+                                        if (event.key === "Enter" || event.key === " ") {
+                                            event.preventDefault();
+                                            onOpenProperty(property.id);
+                                        }
+                                    }}
+                                >
                                     <span className={`property-rank rank-${["emerald", "blue", "violet"][index % 3]}`}>0{index + 1}</span>
                                     <div className="top-property-copy">
                                         <strong>{property.title}</strong>
@@ -7417,11 +8162,11 @@ function buildTourSteps({ hasProperties, userName }) {
         target: ".property-form .property-form-section:nth-of-type(3)",
         ar: {
             title: "السعر والتفاصيل المالية",
-            body: "السعر المطلوب بالجنيه، وخيار إن السعر قابل للتفاوض.",
+            body: "السعر المطلوب بالجنيه. تكتبه رقم واحد واضح، وهو اللي بيظهر على كارت العقار.",
         },
         en: {
             title: "Price and financial details",
-            body: "The asking price in EGP, and whether the price is negotiable.",
+            body: "The asking price in EGP. One clear number, and it is what shows on the property card.",
         },
     });
 
@@ -7492,7 +8237,7 @@ function buildTourSteps({ hasProperties, userName }) {
         steps.push({
             part: "details",
             level: "detail",
-            target: ".property-details-grid .property-detail-panel:nth-child(2)",
+            target: ".property-details-bottom .property-numbers-panel",
             nav: "property-details",
             ar: {
                 title: "التسويق والتفاعلات",
@@ -8510,6 +9255,39 @@ function App() {
     const [switchPrefillEmail, setSwitchPrefillEmail] = useState("");
     const [switchExpired, setSwitchExpired] = useState(false);
 
+    // ===== جرس التنبيهات =====
+    // الجرس بيعدّ اللي لسه ما اتقريش، وأول ما القايمة تتقفل بيتعلّموا مقروءين
+    const [bellOpen, setBellOpen] = useState(false);
+    const unreadAlerts = alerts.filter((alert) => !alert.is_read);
+
+    const markAlertsRead = async () => {
+        if (unreadAlerts.length === 0) return;
+        setAlerts((current) =>
+            current.map((alert) => (alert.is_read ? alert : { ...alert, is_read: true })),
+        );
+        const owner = session && session.user ? session.user.id : "";
+        if (!SUPABASE_READY || !supabase || !owner) return;
+        const { error: readError } = await supabase
+            .from("alerts")
+            .update({ is_read: true })
+            .eq("owner_id", owner)
+            .not("is_read", "is", true);
+        if (readError) console.warn("Could not mark alerts as read:", readError);
+    };
+
+    const closeBell = () => {
+        setBellOpen(false);
+        markAlertsRead();
+    };
+
+    const toggleBell = () => {
+        if (bellOpen) {
+            closeBell();
+            return;
+        }
+        setBellOpen(true);
+    };
+
     // بعد ما يحفظ كلمة المرور بنشيل التوكن من اللينك عشان الريفريش مايفتحهاش تاني
     const finishPasswordRecovery = () => {
         setPasswordRecovery(false);
@@ -9400,476 +10178,541 @@ function App() {
 
         // صفحة اتفصلت؟ تعليقاتها وبوستاتها متتحسبش في كارت العميل
         const pageAllows = (accountId) => (!pageScope || !pageScope.ready ? true : pageScope.accountLinked(accountId));
-        const livePostRows = (Array.isArray(postsResult.data) ? postsResult.data : []).filter((post) => pageAllows(post.account_id));
-        const postById = new Map(livePostRows.map((post) => [String(post.id), post]));
-        const propertyTitle = (propertyId) => {
-            const found = properties.find((property) => String(property.id) === String(propertyId));
-            return found ? found.title : "";
+    const livePostRows = (Array.isArray(postsResult.data) ? postsResult.data : []).filter((post) => pageAllows(post.account_id));
+    const postById = new Map(livePostRows.map((post) => [String(post.id), post]));
+    const propertyTitle = (propertyId) => {
+        const found = properties.find((property) => String(property.id) === String(propertyId));
+        return found ? found.title : "";
+    };
+
+    const comments = (Array.isArray(commentsResult.data) ? commentsResult.data : []).filter((comment) => pageAllows(comment.account_id)).map((comment) => {
+        const post = postById.get(String(comment.post_id));
+        const platform = comment.source || (post && post.source) || "";
+        const baseLink = post
+            ? (platform === "instagram" ? (post.instagram_permalink || "") : (post.permalink || post.instagram_permalink || ""))
+            : "";
+        const fallbackLink = baseLink
+            ? `${baseLink}${baseLink.includes("?") ? "&" : "?"}comment_id=${encodeURIComponent(comment.id)}`
+            : "";
+        return {
+            id: comment.id,
+            body: comment.body || "",
+            platform,
+            permalink: comment.permalink_url || fallbackLink,
+            time: comment.commented_at,
+            propertyTitle: post ? propertyTitle(post.property_id) : propertyTitle(row && row.last_property_id),
+            propertyId: post ? post.property_id : (row && row.last_property_id),
+            authorName: comment.author_name || "",
         };
+    });
 
-        const comments = (Array.isArray(commentsResult.data) ? commentsResult.data : []).filter((comment) => pageAllows(comment.account_id)).map((comment) => {
-            const post = postById.get(String(comment.post_id));
-            const platform = comment.source || (post && post.source) || "";
-            const baseLink = post
-                ? (platform === "instagram" ? (post.instagram_permalink || "") : (post.permalink || post.instagram_permalink || ""))
-                : "";
-            const fallbackLink = baseLink
-                ? `${baseLink}${baseLink.includes("?") ? "&" : "?"}comment_id=${encodeURIComponent(comment.id)}`
-                : "";
-            return {
-                id: comment.id,
-                body: comment.body || "",
-                platform,
-                permalink: comment.permalink_url || fallbackLink,
-                time: comment.commented_at,
-                propertyTitle: post ? propertyTitle(post.property_id) : propertyTitle(row && row.last_property_id),
-                propertyId: post ? post.property_id : (row && row.last_property_id),
-                authorName: comment.author_name || "",
-            };
+    // الرسالة الجاهزة بتاعة كل عقار، عشان تظهر تحت تعليق العميل
+    const replyPropertyIds = [...new Set(comments.map((item) => item.propertyId).filter(Boolean))];
+    const replyLookup = replyPropertyIds.length
+        ? await supabase.from("properties").select("id, reply_message").in("id", replyPropertyIds).eq("owner_id", ownerUserId)
+        : { data: [] };
+    const replyById = new Map(
+        (Array.isArray(replyLookup.data) ? replyLookup.data : []).map((item) => [String(item.id), item.reply_message || ""]),
+    );
+    comments.forEach((item) => {
+        item.replyMessage = item.propertyId ? (replyById.get(String(item.propertyId)) || "") : "";
+    });
+
+    const rows = (Array.isArray(interactionsResult.data) ? interactionsResult.data : []).map((interaction) => ({
+        id: interaction.id,
+        kind: interaction.kind,
+        note: interaction.note || "",
+        time: interaction.happened_at,
+        propertyTitle: propertyTitle(interaction.property_id),
+        source: interaction.source || "",
+    }));
+
+    if (commentsResult.error) console.error("Could not load the customer comments:", commentsResult.error);
+
+    setClientDetail({
+        row,
+        comments,
+        interactions: rows,
+        loading: false,
+        error: commentsResult.error
+            ? (lang === "ar" ? "تعليقات العميل لسه مش متاحة على السيرفر." : "This customer's comments are not available on the server yet.")
+            : "",
+    });
+};
+
+// 10. Open property details
+const handleOpenPropertyDetails = (propertyId) => {
+    setSelectedPropertyId(propertyId);
+    setActive("property-details");
+};
+const handleUpdatePropertyStatus = (propertyId, status) => {
+    const previousProperty = properties.find((property) => property.id === propertyId);
+
+    setProperties(current => current.map(property => property.id === propertyId ? { ...property, status } : property));
+
+    if (!SUPABASE_READY || !supabase || !session) return;
+
+    supabase
+        .from("properties")
+        .update({ marketing_status: status })
+        .eq("id", propertyId)
+        .eq("owner_id", session.user.id)
+        .then(({ error }) => {
+            if (!error) return;
+            console.error("Could not update the property status:", error);
+            setProperties((current) => current.map((property) => (
+                property.id === propertyId
+                    ? { ...property, status: previousProperty ? previousProperty.status : "available" }
+                    : property
+            )));
         });
-
-        // الرسالة الجاهزة بتاعة كل عقار، عشان تظهر تحت تعليق العميل
-        const replyPropertyIds = [...new Set(comments.map((item) => item.propertyId).filter(Boolean))];
-        const replyLookup = replyPropertyIds.length
-            ? await supabase.from("properties").select("id, reply_message").in("id", replyPropertyIds).eq("owner_id", ownerUserId)
-            : { data: [] };
-        const replyById = new Map(
-            (Array.isArray(replyLookup.data) ? replyLookup.data : []).map((item) => [String(item.id), item.reply_message || ""]),
+};
+const handleEditProperty = (propertyId) => {
+    setSelectedPropertyId(propertyId);
+    setEditingPropertyId(propertyId);
+    setActive("properties");
+};
+const handleUpdateProperty = async (updatedProperty) => {
+    if (SUPABASE_READY && supabase && session && updatedProperty.id) {
+        // الفورم هو المرجع: بيرفع الجديد، ويشيل اللي اتشال من الجدول ومن التخزين
+        const { failed } = await syncPropertyMedia(
+            session.user.id,
+            updatedProperty.id,
+            updatedProperty.media,
         );
-        comments.forEach((item) => {
-            item.replyMessage = item.propertyId ? (replyById.get(String(item.propertyId)) || "") : "";
-        });
+        if (failed.length) updatedProperty.mediaFailures = failed;
 
-        const rows = (Array.isArray(interactionsResult.data) ? interactionsResult.data : []).map((interaction) => ({
-            id: interaction.id,
-            kind: interaction.kind,
-            note: interaction.note || "",
-            time: interaction.happened_at,
-            propertyTitle: propertyTitle(interaction.property_id),
-            source: interaction.source || "",
-        }));
-
-        if (commentsResult.error) console.error("Could not load the customer comments:", commentsResult.error);
-
-        setClientDetail({
-            row,
-            comments,
-            interactions: rows,
-            loading: false,
-            error: commentsResult.error
-                ? (lang === "ar" ? "تعليقات العميل لسه مش متاحة على السيرفر." : "This customer's comments are not available on the server yet.")
-                : "",
-        });
-    };
-
-    // 10. Open property details
-    const handleOpenPropertyDetails = (propertyId) => {
-        setSelectedPropertyId(propertyId);
-        setActive("property-details");
-    };
-    const handleUpdatePropertyStatus = (propertyId, status) => {
-        const previousProperty = properties.find((property) => property.id === propertyId);
-
-        setProperties(current => current.map(property => property.id === propertyId ? { ...property, status } : property));
-
-        if (!SUPABASE_READY || !supabase || !session) return;
-
-        supabase
+        const { data, error } = await supabase
             .from("properties")
-            .update({ marketing_status: status })
-            .eq("id", propertyId)
+            .update(propertyToRow(updatedProperty))
+            .eq("id", updatedProperty.id)
             .eq("owner_id", session.user.id)
-            .then(({ error }) => {
-                if (!error) return;
-                console.error("Could not update the property status:", error);
-                setProperties((current) => current.map((property) => (
-                    property.id === propertyId
-                        ? { ...property, status: previousProperty ? previousProperty.status : "available" }
-                        : property
-                )));
-            });
-    };
-    const handleEditProperty = (propertyId) => {
-        setSelectedPropertyId(propertyId);
-        setEditingPropertyId(propertyId);
-        setActive("properties");
-    };
-    const handleUpdateProperty = async (updatedProperty) => {
-        if (SUPABASE_READY && supabase && session && updatedProperty.id) {
-            // الفورم هو المرجع: بيرفع الجديد، ويشيل اللي اتشال من الجدول ومن التخزين
-            const { failed } = await syncPropertyMedia(
-                session.user.id,
-                updatedProperty.id,
-                updatedProperty.media,
-            );
-            if (failed.length) updatedProperty.mediaFailures = failed;
+            .select()
+            .single();
 
-            const { data, error } = await supabase
-                .from("properties")
-                .update(propertyToRow(updatedProperty))
-                .eq("id", updatedProperty.id)
-                .eq("owner_id", session.user.id)
-                .select()
-                .single();
-
-            if (error) {
-                console.error("Could not update the property:", error);
-                throw error;
-            }
-
-            const savedProperty = mapPropertyRow(data);
-            // من غير السطر ده، الحفظ بيمسح وسائط العقار من الشاشة والمعاينة
-            savedProperty.media = await loadPropertyMedia(session.user.id, savedProperty.id);
-            setProperties((current) => current.map((property) => property.id === savedProperty.id ? savedProperty : property));
-            setEditingPropertyId(null);
-            setActive("property-details");
-            return savedProperty;
+        if (error) {
+            console.error("Could not update the property:", error);
+            throw error;
         }
 
-        setProperties(current => current.map(property => property.id === updatedProperty.id ? updatedProperty : property));
+        const savedProperty = mapPropertyRow(data);
+        // من غير السطر ده، الحفظ بيمسح وسائط العقار من الشاشة والمعاينة
+        savedProperty.media = await loadPropertyMedia(session.user.id, savedProperty.id);
+        setProperties((current) => current.map((property) => property.id === savedProperty.id ? savedProperty : property));
         setEditingPropertyId(null);
         setActive("property-details");
-        return updatedProperty;
-    };
-    const handleLogout = () => {
-        if (session && session.user) setSavedAccounts(removeAccountEntry(session.user.id));
-        if (SUPABASE_READY && supabase) {
-            supabase.auth
-                .signOut()
-                .catch((error) => console.error("Could not sign out:", error));
-        }
+        return savedProperty;
+    }
 
-        setEntryCompleted(false);
-        setActive("dashboard");
-        setMobileOpen(false);
-    };
+    setProperties(current => current.map(property => property.id === updatedProperty.id ? updatedProperty : property));
+    setEditingPropertyId(null);
+    setActive("property-details");
+    return updatedProperty;
+};
+const handleLogout = () => {
+    if (session && session.user) setSavedAccounts(removeAccountEntry(session.user.id));
+    if (SUPABASE_READY && supabase) {
+        supabase.auth
+            .signOut()
+            .catch((error) => console.error("Could not sign out:", error));
+    }
+
+    setEntryCompleted(false);
+    setActive("dashboard");
+    setMobileOpen(false);
+};
 
 
-    // 10.5 أول ما الصفحة تفتح: استنى لحد ما نعرف فيه session ولا لأ
-    const authSplash = (
+// 10.5 أول ما الصفحة تفتح: استنى لحد ما نعرف فيه session ولا لأ
+const authSplash = (
+    <div
+        className={`entry-shell theme-${theme}`}
+        dir={lang === "ar" ? "rtl" : "ltr"}
+        style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            minHeight: "100vh",
+        }}
+    >
+        <img
+            src={aqaryLogo}
+            alt="AQARY"
+            style={{ width: "72px", height: "72px", objectFit: "contain", opacity: 0.85 }}
+        />
+    </div>
+);
+
+if (!authReady) {
+    return authSplash;
+}
+
+// 10.6 الدخول نجح بس الـ session لسه بتتسجل: نفس شاشة التحميل بدل ما اللاندرج تظهر وتختفي
+if (authPending) {
+    return authSplash;
+}
+
+if (passwordRecovery) {
+    return (
         <div
             className={`entry-shell theme-${theme}`}
             dir={lang === "ar" ? "rtl" : "ltr"}
-            style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                minHeight: "100vh",
-            }}
+            style={{ minHeight: "100vh" }}
         >
-            <img
-                src={aqaryLogo}
-                alt="AQARY"
-                style={{ width: "72px", height: "72px", objectFit: "contain", opacity: 0.85 }}
-            />
-        </div>
-    );
-
-    if (!authReady) {
-        return authSplash;
-    }
-
-    // 10.6 الدخول نجح بس الـ session لسه بتتسجل: نفس شاشة التحميل بدل ما اللاندرج تظهر وتختفي
-    if (authPending) {
-        return authSplash;
-    }
-
-    if (passwordRecovery) {
-        return (
-            <div
-                className={`entry-shell theme-${theme}`}
-                dir={lang === "ar" ? "rtl" : "ltr"}
-                style={{ minHeight: "100vh" }}
-            >
-                <PasswordRecoveryScreen
-                    lang={lang}
-                    initialError={PASSWORD_RECOVERY_ERROR}
-                    onDone={finishPasswordRecovery}
-                    onCancel={async () => {
-                        if (supabase) {
-                            try {
-                                await supabase.auth.signOut();
-                            } catch (signOutError) {
-                                console.error("Could not sign out after cancelling the recovery:", signOutError);
-                            }
-                        }
-                        setSession(null);
-                        setEntryCompleted(false);
-                        finishPasswordRecovery();
-                    }}
-                />
-            </div>
-        );
-    }
-
-    // 10.7 لسه بنجيب بيانات الحساب من السيرفر: اللوجو يفضل ظاهر بدل ما الصفحة تظهر فاضية وتترعش
-    if (entryCompleted && !workspaceReady) {
-        return authSplash;
-    }
-
-
-    // 11. Show the entry flow when it has not been completed
-    if (!entryCompleted) {
-        return (
-            <EntryFlow
+            <PasswordRecoveryScreen
                 lang={lang}
-                setLang={setLang}
-                theme={theme}
-                setTheme={setTheme}
-                initialEmail={switchPrefillEmail}
-                expiredNotice={switchExpired}
-                onFinish={() => {
-                    setSwitchExpired(false);
-                    setSwitchPrefillEmail("");
-                    setAuthPending(true);
+                initialError={PASSWORD_RECOVERY_ERROR}
+                onDone={finishPasswordRecovery}
+                onCancel={async () => {
+                    if (supabase) {
+                        try {
+                            await supabase.auth.signOut();
+                        } catch (signOutError) {
+                            console.error("Could not sign out after cancelling the recovery:", signOutError);
+                        }
+                    }
+                    setSession(null);
+                    setEntryCompleted(false);
+                    finishPasswordRecovery();
                 }}
             />
-        );
-    }
-
-    // 12. Main application interface
-    return (
-        <div
-            className={`app-shell theme-${theme}`}
-            dir={lang === "ar" ? "rtl" : "ltr"}
-        >
-            <Sidebar
-                active={active}
-                setActive={setActive}
-                openProperties={openProperties}
-                lang={lang}
-                open={mobileOpen}
-                setOpen={setMobileOpen}
-                t={t}
-                onLogout={handleLogout}
-                accounts={savedAccounts}
-                currentAccountId={session && session.user ? session.user.id : ""}
-                onSwitchAccount={switchAccount}
-                onAddAccount={addAccount}
-                onRefreshAccounts={refreshSavedAccounts}
-            />
-
-            <main className="main-area">
-                <header className="topbar">
-                    <div className="topbar-start">
-                        <button
-                            className="mobile-menu-button"
-                            onClick={() => setMobileOpen(!mobileOpen)}
-                            aria-label={
-                                mobileOpen ? t.sidebarClose : t.menuOpen
-                            }
-                        >
-                            <Icon name="menu" size={22} />
-                        </button>
-
-                    </div>
-
-                    <div className="topbar-end">
-                        <button
-                            className="top-control"
-                            onClick={() =>
-                                setLang(lang === "ar" ? "en" : "ar")
-                            }
-                            title={t.language}
-                            aria-label={t.language}
-                        >
-                            <Icon name="globe" size={17} />
-                            <span>
-                                {lang === "ar" ? "EN" : "عربي"}
-                            </span>
-                        </button>
-
-                        <span className="topbar-separator" />
-
-                        <button
-                            className="top-control theme-control"
-                            onClick={() =>
-                                setTheme(
-                                    theme === "dark" ? "light" : "dark"
-                                )
-                            }
-                            title={t.theme}
-                            aria-label={t.theme}
-                        >
-                            <Icon
-                                name={theme === "dark" ? "sun" : "moon"}
-                                size={19}
-                            />
-                        </button>
-
-                        <span className="topbar-separator" />
-
-                        <div
-                            className="top-user account-open"
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => setActive("account")}
-                            onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setActive("account"); } }}
-                        >
-                            <div className="top-user-avatar">
-                                {t.profileAvatar
-                                    ? <img src={t.profileAvatar} alt="" />
-                                    : (t.profileInitials || "AS")}
-                            </div>
-
-                            <div className="top-user-copy">
-                                <strong>{t.profileName}</strong>
-                                <small>{t.profileRole}</small>
-                            </div>
-                        </div>
-                    </div>
-                </header>
-
-                <div className={`content-area ${active === "marketing" ? "content-area-marketing" : ""} ${active === "account" ? "content-area-account" : ""}`}>
-                    {active === "dashboard" ? (
-                        <Dashboard
-                            lang={lang}
-                            setActive={setActive}
-                            openProperties={openProperties}
-                            properties={properties}
-                            clients={clients}
-                            interestRows={interestRows}
-                            interactions={visibleInteractions}
-                            alerts={alerts}
-                            campaigns={visibleCampaignRows}
-                            socialPosts={visibleSocialPostRows}
-                            onOpenProperty={handleOpenPropertyDetails}
-                            loading={propertiesLoading}
-                            onOpenClient={openClientDetail}
-                            onOpenAllInteractions={() => openAllPage("all-interactions")}
-                            onOpenAllClients={() => openAllPage("all-clients")}
-                            onOpenMarketing={openMarketingCampaigns}
-                            ownerId={session && session.user ? session.user.id : ""}
-                        />
-                    ) : active === "account" ? (
-                        <AccountPage
-                            lang={lang}
-                            t={t}
-                            profile={profile}
-                            onSaveProfile={handleSaveProfile}
-                            onBack={() => setActive("dashboard")}
-                            onLogout={handleLogout}
-                            metaResult={META_LINK_RESULT}
-                            onChangePassword={handleChangePassword}
-                            onChangeAvatar={handleChangeAvatar}
-                            onAccountsChanged={refreshFacebookPage}
-                            ownerId={session && session.user ? session.user.id : ""}
-                        />
-                    ) : active === "properties" ? (
-                        <PropertyManager
-                            key={editingPropertyId ?? "new-property"}
-                            lang={lang}
-                            initialTab={propertiesTab}
-                            properties={properties}
-                            onAddProperty={handleAddProperty}
-                            onUpdateProperty={handleUpdateProperty}
-                            editingProperty={properties.find(property => property.id === editingPropertyId) || null}
-                            onOpenDetails={handleOpenPropertyDetails}
-                            loading={propertiesLoading}
-                            error={propertiesError}
-                            onReload={() => setPropertiesReloadKey((current) => current + 1)}
-                            onTabChange={setPropertiesTab}
-                        />
-                    ) : active === "property-details" ? (
-                        properties.find(property => property.id === selectedPropertyId) ? (
-                            <PropertyDetails
-                                property={properties.find(property => property.id === selectedPropertyId)}
-                                lang={lang}
-                                onBack={() => openProperties("list")}
-                                onUpdateStatus={handleUpdatePropertyStatus}
-                                onEdit={handleEditProperty}
-                                ownerId={session && session.user ? session.user.id : ""}
-                                pageScope={pageScope}
-                                interactions={visibleInteractions}
-                                clients={clients}
-                                interestRows={interestRows}
-                                onOpenClient={openClientDetail}
-                                onOpenAllInteractions={() => openAllPage("all-interactions")}
-                                onOpenAllClients={() => openAllPage("all-clients")}
-                            />
-                        ) : <PropertyManager lang={lang} initialTab={propertiesTab} properties={properties} onAddProperty={handleAddProperty} onUpdateProperty={handleUpdateProperty} onOpenDetails={handleOpenPropertyDetails} loading={propertiesLoading} error={propertiesError} onReload={() => setPropertiesReloadKey((current) => current + 1)}
-                            onTabChange={setPropertiesTab} />
-                    ) : active === "all-interactions" ? (
-                        <AllInteractionsPage
-                            lang={lang}
-                            ownerId={session && session.user ? session.user.id : ""}
-                            pageScope={pageScope}
-                            clients={clients}
-                            properties={properties}
-                            onBack={() => setActive(allPageReturn)}
-                            onOpenClient={openClientDetail}
-                        />
-                    ) : active === "all-clients" ? (
-                        <AllClientsPage
-                            lang={lang}
-                            ownerId={session && session.user ? session.user.id : ""}
-                            pageScope={pageScope}
-                            onBack={() => setActive(allPageReturn)}
-                            onOpenClient={openClientDetail}
-                        />
-                    ) : active === "marketing" ? (
-                        <MarketingAds
-                            lang={lang}
-                            ownerId={session && session.user ? session.user.id : ""}
-                            onGoToAccount={() => setActive("account")}
-                            openSection={marketingSection}
-                            onSectionConsumed={() => setMarketingSection("")}
-                            properties={properties}
-                            campaigns={visibleCampaigns}
-                            onSaveCampaign={handleSaveCampaign}
-                            onUpdateCampaign={handleUpdateCampaign}
-                            onDeleteCampaign={handleDeleteCampaign}
-                            onDeletePost={handleDeletePost}
-                            onGoToProperties={() => openProperties("list")}
-                            facebookPage={facebookPage}
-                            instagramAccount={instagramAccount}
-                            accountsLoaded={linkedAccountsLoaded}
-                            onPublishPost={handlePublishPost}
-                            onUpdatePost={handleUpdatePost}
-                        />
-                    ) : (
-                        <Dashboard
-                            lang={lang}
-                            setActive={setActive}
-                            openProperties={openProperties}
-                            properties={properties}
-                            clients={clients}
-                            interestRows={interestRows}
-                            interactions={visibleInteractions}
-                            alerts={alerts}
-                            campaigns={visibleCampaignRows}
-                            socialPosts={visibleSocialPostRows}
-                            onOpenProperty={handleOpenPropertyDetails}
-                            loading={propertiesLoading}
-                            onOpenClient={openClientDetail}
-                            onOpenAllInteractions={() => openAllPage("all-interactions")}
-                            onOpenAllClients={() => openAllPage("all-clients")}
-                            onOpenMarketing={openMarketingCampaigns}
-                            ownerId={session && session.user ? session.user.id : ""}
-                        />
-                    )}
-
-                    <footer className="app-footer">
-                        <span>© 2026 AQARY</span>
-                        <span>{t.footer}</span>
-                    </footer>
-                </div>
-            </main>
-
-            {clientDetail && <ClientDetailDialog lang={lang} detail={clientDetail} onClose={() => setClientDetail(null)} />}
-
-            {tourOpen && (
-                <GuidedTour
-                    lang={lang}
-                    active={active}
-                    setActive={setActive}
-                    hasProperties={properties.length > 0}
-                    userName={profile.name ? profile.name.trim() : ""}
-                    onClose={handleCloseTour}
-                />
-            )}
         </div>
     );
+}
+
+// 10.7 لسه بنجيب بيانات الحساب من السيرفر: اللوجو يفضل ظاهر بدل ما الصفحة تظهر فاضية وتترعش
+if (entryCompleted && !workspaceReady) {
+    return authSplash;
+}
+
+
+// 11. Show the entry flow when it has not been completed
+if (!entryCompleted) {
+    return (
+        <EntryFlow
+            lang={lang}
+            setLang={setLang}
+            theme={theme}
+            setTheme={setTheme}
+            initialEmail={switchPrefillEmail}
+            expiredNotice={switchExpired}
+            onFinish={() => {
+                setSwitchExpired(false);
+                setSwitchPrefillEmail("");
+                setAuthPending(true);
+            }}
+        />
+    );
+}
+
+// 12. Main application interface
+return (
+    <div
+        className={`app-shell theme-${theme}`}
+        dir={lang === "ar" ? "rtl" : "ltr"}
+    >
+        <Sidebar
+            active={active}
+            setActive={setActive}
+            openProperties={openProperties}
+            lang={lang}
+            open={mobileOpen}
+            setOpen={setMobileOpen}
+            t={t}
+            onLogout={handleLogout}
+            accounts={savedAccounts}
+            currentAccountId={session && session.user ? session.user.id : ""}
+            onSwitchAccount={switchAccount}
+            onAddAccount={addAccount}
+            onRefreshAccounts={refreshSavedAccounts}
+        />
+
+        <main className="main-area">
+            <header className="topbar">
+                <div className="topbar-start">
+                    <button
+                        className="mobile-menu-button"
+                        onClick={() => setMobileOpen(!mobileOpen)}
+                        aria-label={
+                            mobileOpen ? t.sidebarClose : t.menuOpen
+                        }
+                    >
+                        <Icon name="menu" size={22} />
+                    </button>
+
+                </div>
+
+                <div className="topbar-end">
+                    <div className="top-bell-wrap">
+                        <button
+                            className="top-control top-bell-control"
+                            onClick={toggleBell}
+                            title={lang === "ar" ? "التنبيهات" : "Alerts"}
+                            aria-label={lang === "ar" ? "التنبيهات" : "Alerts"}
+                            aria-expanded={bellOpen}
+                        >
+                            <Icon name="bell" size={18} />
+                        </button>
+
+                        {unreadAlerts.length > 0 ? (
+                            <span className="top-bell-badge">
+                                {unreadAlerts.length > 99 ? "99+" : unreadAlerts.length}
+                            </span>
+                        ) : null}
+
+                        {bellOpen ? (
+                            <>
+                                <div className="top-bell-backdrop" onClick={closeBell} />
+                                <div
+                                    className="top-bell-panel"
+                                    role="dialog"
+                                    aria-label={lang === "ar" ? "التنبيهات" : "Alerts"}
+                                >
+                                    <div className="top-bell-head">
+                                        <strong>{lang === "ar" ? "التنبيهات" : "Alerts"}</strong>
+                                        <button
+                                            type="button"
+                                            className="top-bell-close"
+                                            onClick={closeBell}
+                                            aria-label={lang === "ar" ? "إغلاق" : "Close"}
+                                        >
+                                            <Icon name="x" size={15} />
+                                        </button>
+                                    </div>
+
+                                    <div className="top-bell-list">
+                                        {unreadAlerts.length === 0 ? (
+                                            <p className="top-bell-empty">
+                                                {lang === "ar" ? "مفيش تنبيهات جديدة." : "No new alerts."}
+                                            </p>
+                                        ) : (
+                                            unreadAlerts.map((alert) => (
+                                                <div className="top-bell-row" key={alert.id}>
+                                                    <span className="top-bell-row-icon">
+                                                        <Icon name="bell" size={15} />
+                                                    </span>
+                                                    <div className="top-bell-row-copy">
+                                                        <strong>{alert.text || ""}</strong>
+                                                        <time>{formatDateTime(alert.created_at, lang === "ar")}</time>
+                                                    </div>
+                                                </div>
+                                            ))
+                                        )}
+                                    </div>
+                                </div>
+                            </>
+                        ) : null}
+                    </div>
+
+                    <span className="topbar-separator" />
+
+                    <button
+                        className="top-control"
+                        onClick={() =>
+                            setLang(lang === "ar" ? "en" : "ar")
+                        }
+                        title={t.language}
+                        aria-label={t.language}
+                    >
+                        <Icon name="globe" size={17} />
+                        <span>
+                            {lang === "ar" ? "EN" : "عربي"}
+                        </span>
+                    </button>
+
+                    <span className="topbar-separator" />
+
+                    <button
+                        className="top-control theme-control"
+                        onClick={() =>
+                            setTheme(
+                                theme === "dark" ? "light" : "dark"
+                            )
+                        }
+                        title={t.theme}
+                        aria-label={t.theme}
+                    >
+                        <Icon
+                            name={theme === "dark" ? "sun" : "moon"}
+                            size={19}
+                        />
+                    </button>
+
+                    <span className="topbar-separator" />
+
+                    <div
+                        className="top-user account-open"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setActive("account")}
+                        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setActive("account"); } }}
+                    >
+                        <div className="top-user-avatar">
+                            {t.profileAvatar
+                                ? <img src={t.profileAvatar} alt="" />
+                                : (t.profileInitials || "AS")}
+                        </div>
+
+                        <div className="top-user-copy">
+                            <strong>{t.profileName}</strong>
+                            <small>{t.profileRole}</small>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <div className={`content-area ${active === "marketing" ? "content-area-marketing" : ""} ${active === "account" ? "content-area-account" : ""}`}>
+                {active === "dashboard" ? (
+                    <Dashboard
+                        lang={lang}
+                        setActive={setActive}
+                        openProperties={openProperties}
+                        properties={properties}
+                        clients={clients}
+                        interestRows={interestRows}
+                        interactions={visibleInteractions}
+                        alerts={alerts}
+                        campaigns={visibleCampaignRows}
+                        socialPosts={visibleSocialPostRows}
+                        onOpenProperty={handleOpenPropertyDetails}
+                        loading={propertiesLoading}
+                        onOpenClient={openClientDetail}
+                        onOpenAllInteractions={() => openAllPage("all-interactions")}
+                        onOpenAllClients={() => openAllPage("all-clients")}
+                        onOpenMarketing={openMarketingCampaigns}
+                        ownerId={session && session.user ? session.user.id : ""}
+                    />
+                ) : active === "account" ? (
+                    <AccountPage
+                        lang={lang}
+                        t={t}
+                        profile={profile}
+                        onSaveProfile={handleSaveProfile}
+                        onBack={() => setActive("dashboard")}
+                        onLogout={handleLogout}
+                        metaResult={META_LINK_RESULT}
+                        onChangePassword={handleChangePassword}
+                        onChangeAvatar={handleChangeAvatar}
+                        onAccountsChanged={refreshFacebookPage}
+                        ownerId={session && session.user ? session.user.id : ""}
+                    />
+                ) : active === "properties" ? (
+                    <PropertyManager
+                        key={editingPropertyId ?? "new-property"}
+                        lang={lang}
+                        initialTab={propertiesTab}
+                        properties={properties}
+                        onAddProperty={handleAddProperty}
+                        onUpdateProperty={handleUpdateProperty}
+                        editingProperty={properties.find(property => property.id === editingPropertyId) || null}
+                        onOpenDetails={handleOpenPropertyDetails}
+                        loading={propertiesLoading}
+                        error={propertiesError}
+                        onReload={() => setPropertiesReloadKey((current) => current + 1)}
+                        onTabChange={setPropertiesTab}
+                    />
+                ) : active === "property-details" ? (
+                    properties.find(property => property.id === selectedPropertyId) ? (
+                        <PropertyDetails
+                            property={properties.find(property => property.id === selectedPropertyId)}
+                            lang={lang}
+                            onBack={() => openProperties("list")}
+                            onUpdateStatus={handleUpdatePropertyStatus}
+                            onEdit={handleEditProperty}
+                            ownerId={session && session.user ? session.user.id : ""}
+                            pageScope={pageScope}
+                            interactions={visibleInteractions}
+                            clients={clients}
+                            interestRows={interestRows}
+                            onOpenClient={openClientDetail}
+                            onOpenAllInteractions={() => openAllPage("all-interactions")}
+                            onOpenAllClients={() => openAllPage("all-clients")}
+                            officeName={profile.office || ""}
+                            officePhone={profile.phone || ""}
+                        />
+                    ) : <PropertyManager lang={lang} initialTab={propertiesTab} properties={properties} onAddProperty={handleAddProperty} onUpdateProperty={handleUpdateProperty} onOpenDetails={handleOpenPropertyDetails} loading={propertiesLoading} error={propertiesError} onReload={() => setPropertiesReloadKey((current) => current + 1)}
+                        onTabChange={setPropertiesTab} />
+                ) : active === "all-interactions" ? (
+                    <AllInteractionsPage
+                        lang={lang}
+                        ownerId={session && session.user ? session.user.id : ""}
+                        pageScope={pageScope}
+                        clients={clients}
+                        properties={properties}
+                        onBack={() => setActive(allPageReturn)}
+                        onOpenClient={openClientDetail}
+                    />
+                ) : active === "all-clients" ? (
+                    <AllClientsPage
+                        lang={lang}
+                        ownerId={session && session.user ? session.user.id : ""}
+                        pageScope={pageScope}
+                        onBack={() => setActive(allPageReturn)}
+                        onOpenClient={openClientDetail}
+                    />
+                ) : active === "marketing" ? (
+                    <MarketingAds
+                        lang={lang}
+                        ownerId={session && session.user ? session.user.id : ""}
+                        onGoToAccount={() => setActive("account")}
+                        openSection={marketingSection}
+                        onSectionConsumed={() => setMarketingSection("")}
+                        properties={properties}
+                        campaigns={visibleCampaigns}
+                        onSaveCampaign={handleSaveCampaign}
+                        onUpdateCampaign={handleUpdateCampaign}
+                        onDeleteCampaign={handleDeleteCampaign}
+                        onDeletePost={handleDeletePost}
+                        onGoToProperties={() => openProperties("list")}
+                        facebookPage={facebookPage}
+                        instagramAccount={instagramAccount}
+                        accountsLoaded={linkedAccountsLoaded}
+                        onPublishPost={handlePublishPost}
+                        onUpdatePost={handleUpdatePost}
+                    />
+                ) : (
+                    <Dashboard
+                        lang={lang}
+                        setActive={setActive}
+                        openProperties={openProperties}
+                        properties={properties}
+                        clients={clients}
+                        interestRows={interestRows}
+                        interactions={visibleInteractions}
+                        alerts={alerts}
+                        campaigns={visibleCampaignRows}
+                        socialPosts={visibleSocialPostRows}
+                        onOpenProperty={handleOpenPropertyDetails}
+                        loading={propertiesLoading}
+                        onOpenClient={openClientDetail}
+                        onOpenAllInteractions={() => openAllPage("all-interactions")}
+                        onOpenAllClients={() => openAllPage("all-clients")}
+                        onOpenMarketing={openMarketingCampaigns}
+                        ownerId={session && session.user ? session.user.id : ""}
+                    />
+                )}
+
+                <footer className="app-footer">
+                    <span>© 2026 AQARY</span>
+                    <span>{t.footer}</span>
+                </footer>
+            </div>
+        </main>
+
+        {clientDetail && <ClientDetailDialog lang={lang} detail={clientDetail} onClose={() => setClientDetail(null)} />}
+
+        {tourOpen && (
+            <GuidedTour
+                lang={lang}
+                active={active}
+                setActive={setActive}
+                hasProperties={properties.length > 0}
+                userName={profile.name ? profile.name.trim() : ""}
+                onClose={handleCloseTour}
+            />
+        )}
+    </div>
+);
 }
 
 
